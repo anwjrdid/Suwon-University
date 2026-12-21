@@ -376,8 +376,8 @@ export async function listAllPetitions() {
     .from('petitions')
     .select(
       `id, email, name, student_id, college,
-       certificate_original_name, certificate_mime, certificate_size,
-       petition_agreement_text, petition_agreed, privacy_agreed, created_at`
+       certificate_path, certificate_original_name, certificate_mime, certificate_size,
+       petition_agreement_text, petition_agreed, privacy_agreed, created_at, updated_at`
     )
     .order('created_at', { ascending: false });
 
@@ -443,4 +443,39 @@ export async function downloadCertificateBuffer(storagePath) {
   throwIfError(error, '재학증명서 다운로드 실패');
   const arrayBuffer = await data.arrayBuffer();
   return Buffer.from(arrayBuffer);
+}
+
+export async function createSignedCertificateUrl(storagePath, expiresInSec = 600) {
+  const supabase = getSupabase();
+  const bucket = getStorageBucket();
+  const { data, error } = await supabase.storage
+    .from(bucket)
+    .createSignedUrl(storagePath, expiresInSec);
+
+  throwIfError(error, '재학증명서 다운로드 링크 생성 실패');
+  return data.signedUrl;
+}
+
+export async function createSignedCertificateUrls(storagePaths, expiresInSec = 600) {
+  if (!storagePaths.length) return new Map();
+  const supabase = getSupabase();
+  const bucket = getStorageBucket();
+  const map = new Map();
+
+  // Supabase createSignedUrls를 100개 단위로 배치 호출
+  const chunkSize = 100;
+  for (let i = 0; i < storagePaths.length; i += chunkSize) {
+    const chunk = storagePaths.slice(i, i + chunkSize);
+    const { data, error } = await supabase.storage
+      .from(bucket)
+      .createSignedUrls(chunk, expiresInSec);
+
+    throwIfError(error, '재학증명서 일괄 다운로드 링크 생성 실패');
+    for (const entry of data || []) {
+      if (entry.path && entry.signedUrl) {
+        map.set(entry.path, entry.signedUrl);
+      }
+    }
+  }
+  return map;
 }

@@ -29,7 +29,8 @@ import {
   createCertificateUploadUrl,
   verifyCertificateExists,
   removeCertificate,
-  downloadCertificateBuffer
+  createSignedCertificateUrl,
+  createSignedCertificateUrls
 } from './db.js';
 import { sendVerificationEmail } from './mailer.js';
 
@@ -642,10 +643,44 @@ app.get('/api/admin/submissions', requireAdmin, async (_req, res) => {
     const items = await listAllPetitions();
     res.json({
       count: items.length,
-      items
+      items: items.map(({ certificate_path: _hidden, ...rest }) => rest)
     });
   } catch (err) {
     handleServerError(res, err, '제출 목록 조회 중 오류가 발생했습니다.');
+  }
+});
+
+app.post('/api/admin/certificate-urls', requireAdmin, async (req, res) => {
+  try {
+    const requestedIds = Array.isArray(req.body?.ids)
+      ? new Set(req.body.ids.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0))
+      : null;
+
+    const all = await listAllPetitions();
+    const target = requestedIds ? all.filter((item) => requestedIds.has(item.id)) : all;
+    const paths = target.map((item) => item.certificate_path).filter(Boolean);
+    const urlMap = await createSignedCertificateUrls(paths, 600);
+
+    const items = target.map((item) => ({
+      id: item.id,
+      email: item.email,
+      name: item.name,
+      student_id: item.student_id,
+      college: item.college,
+      certificate_original_name: item.certificate_original_name,
+      certificate_mime: item.certificate_mime,
+      certificate_size: item.certificate_size,
+      petition_agreement_text: item.petition_agreement_text,
+      petition_agreed: item.petition_agreed,
+      privacy_agreed: item.privacy_agreed,
+      created_at: item.created_at,
+      updated_at: item.updated_at,
+      signedUrl: urlMap.get(item.certificate_path) || null
+    }));
+
+    res.json({ ok: true, count: items.length, items });
+  } catch (err) {
+    handleServerError(res, err, '재학증명서 다운로드 링크 발급 중 오류가 발생했습니다.');
   }
 });
 
@@ -702,14 +737,8 @@ app.get('/api/admin/certificate/:id', requireAdmin, async (req, res) => {
       return res.status(404).json({ error: '제출 내역을 찾을 수 없습니다.' });
     }
 
-    const buffer = await downloadCertificateBuffer(fileRecord.certificate_path);
-    const encodedName = encodeURIComponent(fileRecord.certificate_original_name);
-    res.setHeader('Content-Type', fileRecord.certificate_mime || 'application/octet-stream');
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="certificate"; filename*=UTF-8''${encodedName}`
-    );
-    res.send(buffer);
+    const signedUrl = await createSignedCertificateUrl(fileRecord.certificate_path, 300);
+    return res.redirect(signedUrl);
   } catch (err) {
     handleServerError(res, err, '재학증명서 파일을 불러오는 중 오류가 발생했습니다.');
   }
