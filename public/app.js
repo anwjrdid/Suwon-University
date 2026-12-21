@@ -89,9 +89,12 @@ function hideAlert() {
 function updateCounter(count) {
   const safeCount = Number(count) || 0;
   els.submissionCount.textContent = safeCount.toLocaleString('ko-KR');
-  const pct = Math.min(100, Math.round((safeCount / Math.max(1, state.targetCount)) * 100));
-  els.progressFill.style.width = `${pct}%`;
-  els.progressPercent.textContent = `목표 달성률 ${pct}%`;
+  const rawPct = Math.min(100, (safeCount / Math.max(1, state.targetCount)) * 100);
+  const displayPct =
+    safeCount === 0 ? '0' : rawPct >= 100 ? '100' : rawPct.toFixed(1);
+  const barWidth = safeCount > 0 ? Math.max(1, rawPct) : 0;
+  els.progressFill.style.width = `${barWidth}%`;
+  els.progressPercent.textContent = `목표 달성률 ${displayPct}%`;
   els.targetCountText.textContent = `목표 ${state.targetCount.toLocaleString('ko-KR')}명`;
 }
 
