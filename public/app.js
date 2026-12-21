@@ -61,9 +61,8 @@ const els = {
   fileSelectedBox: document.getElementById('fileSelectedBox'),
   fileSelectedName: document.getElementById('fileSelectedName'),
   removeFileBtn: document.getElementById('removeFileBtn'),
+  sigRequiredMark: document.getElementById('sigRequiredMark'),
   existingSigNotice: document.getElementById('existingSigNotice'),
-  clearSignatureRow: document.getElementById('clearSignatureRow'),
-  clearSignatureCheck: document.getElementById('clearSignatureCheck'),
   signatureDropzone: document.getElementById('signatureDropzone'),
   signatureInput: document.getElementById('signatureInput'),
   sigSelectedBox: document.getElementById('sigSelectedBox'),
@@ -142,7 +141,6 @@ function resetPetitionForm() {
   els.collegeCustomInput.classList.add('hidden');
   els.collegeCustomInput.value = '';
   els.charCount.textContent = '0';
-  els.clearSignatureCheck.checked = false;
   setSelectedFile(null);
   setSelectedSignatureFile(null);
 }
@@ -167,7 +165,6 @@ function populateFormForEdit(submission) {
 
   setSelectedFile(null);
   setSelectedSignatureFile(null);
-  els.clearSignatureCheck.checked = false;
   els.agreementTextInput.value = submission.petition_agreement_text || '';
   els.charCount.textContent = String(els.agreementTextInput.value.length);
   els.petitionAgreedCheck.checked = Boolean(submission.petition_agreed);
@@ -230,7 +227,7 @@ function renderView() {
     els.existingCertNotice.classList.add('hidden');
     els.certRequiredMark.classList.remove('hidden');
     els.existingSigNotice.classList.add('hidden');
-    els.clearSignatureRow.classList.add('hidden');
+    els.sigRequiredMark.classList.remove('hidden');
     return;
   }
 
@@ -263,21 +260,21 @@ function renderView() {
     els.existingCertNotice.classList.remove('hidden');
     els.existingCertNotice.textContent = `현재 첨부된 재학증명서: ${state.submission.certificate_original_name} (${formatBytes(state.submission.certificate_size)}) · 새 파일을 선택하지 않으면 기존 파일이 유지됩니다.`;
     if (state.submission.signature_original_name) {
+      els.sigRequiredMark.classList.add('hidden');
       els.existingSigNotice.classList.remove('hidden');
       els.existingSigNotice.textContent = `현재 첨부된 자필 서명: ${state.submission.signature_original_name} (${formatBytes(state.submission.signature_size)}) · 새 이미지를 선택하지 않으면 유지됩니다.`;
-      els.clearSignatureRow.classList.remove('hidden');
     } else {
+      els.sigRequiredMark.classList.remove('hidden');
       els.existingSigNotice.classList.add('hidden');
-      els.clearSignatureRow.classList.add('hidden');
     }
   } else {
     els.formSectionTitle.textContent = '연서명 작성 및 제출';
     els.submitPetitionBtn.textContent = '연서명 제출하기';
     els.cancelEditBtn.classList.add('hidden');
     els.certRequiredMark.classList.remove('hidden');
+    els.sigRequiredMark.classList.remove('hidden');
     els.existingCertNotice.classList.add('hidden');
     els.existingSigNotice.classList.add('hidden');
-    els.clearSignatureRow.classList.add('hidden');
   }
 }
 
@@ -640,7 +637,6 @@ function setSelectedSignatureFile(file) {
   }
 
   state.selectedSignatureFile = file;
-  els.clearSignatureCheck.checked = false;
   els.sigSelectedName.textContent = `${file.name} (${formatBytes(file.size)})`;
   els.sigSelectedBox.classList.remove('hidden');
   state.signaturePreviewUrl = URL.createObjectURL(file);
@@ -756,6 +752,9 @@ els.petitionForm.addEventListener('submit', async (e) => {
   if (!editing && !state.selectedFile) {
     return showAlert('재학증명서 파일을 첨부해 주세요.', 'error');
   }
+  if ((!editing || !state.submission?.signature_original_name) && !state.selectedSignatureFile) {
+    return showAlert('자필 서명 이미지를 첨부해 주세요.', 'error');
+  }
   if (!els.petitionAgreedCheck.checked) {
     return showAlert('연서명 내용에 동의 체크를 해주세요.', 'error');
   }
@@ -796,7 +795,6 @@ els.petitionForm.addEventListener('submit', async (e) => {
         college,
         ...certFields,
         ...sigFields,
-        clearSignature: editing && els.clearSignatureCheck.checked && !state.selectedSignatureFile,
         petitionAgreementText: agreementText,
         petitionAgreed: true,
         privacyAgreed: true
@@ -812,7 +810,6 @@ els.petitionForm.addEventListener('submit', async (e) => {
     state.isEditing = false;
     setSelectedFile(null);
     setSelectedSignatureFile(null);
-    els.clearSignatureCheck.checked = false;
     showAlert(data.message, 'success');
     applyAuthData({
       authenticated: true,
