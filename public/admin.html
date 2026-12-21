@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>관리자 페이지 · 수원대학교 학생 연서명</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="hero" style="padding-bottom: 48px;">
+      <div class="hero-inner" style="max-width: 1120px;">
+        <div class="hero-top">
+          <span class="univ-badge">ADMIN · 연서명 관리 대시보드</span>
+          <a class="admin-link" href="/">← 연서명 페이지로 돌아가기</a>
+        </div>
+        <h1>연서명 제출 현황 관리</h1>
+        <p class="hero-subtitle" style="margin-bottom: 0;">
+          제출된 연서명 내역과 재학증명서 파일을 확인하고 CSV로 내보낼 수 있습니다.
+        </p>
+      </div>
+    </header>
+
+    <main class="container" style="max-width: 1120px;">
+      <div id="adminAlert" class="alert hidden" role="alert"></div>
+
+      <!-- 관리자 로그인 -->
+      <section id="adminLoginCard" class="card" style="max-width: 460px; margin: 0 auto;">
+        <h2 class="card-title">관리자 로그인</h2>
+        <p class="card-desc">.env 파일에 설정된 관리자 비밀번호를 입력해 주세요.</p>
+        <form id="adminLoginForm">
+          <div class="form-group">
+            <label class="field-label" for="adminPassword">관리자 비밀번호</label>
+            <input type="password" id="adminPassword" required placeholder="비밀번호 입력" />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">로그인</button>
+        </form>
+      </section>
+
+      <!-- 관리자 대시보드 -->
+      <section id="adminDashboard" class="card hidden">
+        <div class="admin-toolbar">
+          <div>
+            <h2 class="card-title" style="margin-bottom: 4px;">
+              총 제출 인원: <span id="adminTotalCount" style="color: var(--blue);">0</span>명
+            </h2>
+            <div style="font-size: 13px; color: var(--text-light);">
+              재학증명서 파일명을 클릭하면 새 탭에서 열거나 다운로드할 수 있습니다.
+            </div>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <input
+              type="text"
+              id="searchInput"
+              placeholder="이름, 학번, 이메일, 소속대학 검색"
+              style="width: 240px; padding: 9px 12px; font-size: 13.5px;"
+            />
+            <button type="button" id="refreshBtn" class="btn btn-outline btn-sm">새로고침</button>
+            <a href="/api/admin/export.csv" class="btn btn-primary btn-sm">CSV 다운로드</a>
+            <button type="button" id="adminLogoutBtn" class="btn btn-secondary btn-sm">로그아웃</button>
+          </div>
+        </div>
+
+        <div id="collegeStats" class="college-stats"></div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>제출일시</th>
+                <th>이름</th>
+                <th>학번</th>
+                <th>소속대학</th>
+                <th>학교 이메일</th>
+                <th>재학증명서</th>
+                <th>연서 동의글</th>
+              </tr>
+            </thead>
+            <tbody id="submissionsTbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script src="/admin.js"></script>
+  </body>
+</html>

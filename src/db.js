@@ -1,0 +1,446 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { getSupabase, getStorageBucket } from './supabase.js';
+
+export function sha256(value) {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+export function generateOtpCode() {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+export function generateToken(bytes = 32) {
+  return crypto.randomBytes(bytes).toString('hex');
+}
+
+function throwIfError(error, context) {
+  if (error) {
+    const err = new Error(`${context}: ${error.message}`);
+    err.pgCode = error.code;
+    throw err;
+  }
+}
+
+export async function createEmailVerification(email, ttlMinutes = 10) {
+  const supabase = getSupabase();
+  const nowIso = new Date().toISOString();
+  const expiresAtMs = Date.now() + ttlMinutes * 60 * 1000;
+  const expiresAtIso = new Date(expiresAtMs).toISOString();
+  const code = generateOtpCode();
+  const token = generateToken(32);
+
+  // 기존 미사용 인증 요청 무효화
+  const { error: invalidateErr } = await supabase
+    .from('email_verifications')
+    .update({ used_at: nowIso })
+    .eq('email', email)
+    .is('used_at', null);
+  throwIfError(invalidateErr, '기존 인증 무효화 실패');
+
+  const { error: insertErr } = await supabase.from('email_verifications').insert({
+    email,
+    code_hash: sha256(code),
+    token_hash: sha256(token),
+    expires_at: expiresAtIso
+  });
+  throwIfError(insertErr, '인증 요청 저장 실패');
+
+  return { code, token, expiresAt: expiresAtMs };
+}
+
+export async function getLatestVerificationCreatedAt(email) {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('email_verifications')
+    .select('created_at')
+    .eq('email', email)
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  throwIfError(error, '최근 인증 조회 실패');
+  return data ? new Date(data.created_at).getTime() : null;
+}
+
+export async function verifyOtpCode(email, code) {
+  const supabase = getSupabase();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const { data: record, error } = await supabase
+    .from('email_verifications')
+    .select('id, code_hash, expires_at, attempts')
+    .eq('email', email)
+    .is('used_at', null)
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  throwIfError(error, '인증코드 조회 실패');
+
+  if (!record) {
+    return { ok: false, reason: '유효한 인증 요청이 없습니다. 인증 메일을 다시 요청해 주세요.' };
+  }
+
+  if (new Date(record.expires_at).getTime() < nowMs) {
+    await supabase
+      .from('email_verifications')
+      .update({ used_at: nowIso })
+      .eq('id', record.id);
+    return { ok: false, reason: '인증코드가 만료되었습니다. 새 인증 메일을 요청해 주세요.' };
+  }
+
+  if (record.attempts >= 5) {
+    await supabase
+      .from('email_verifications')
+      .update({ used_at: nowIso })
+      .eq('id', record.id);
+    return { ok: false, reason: '인증 시도 횟수를 초과했습니다. 새 인증 메일을 요청해 주세요.' };
+  }
+
+  const inputHash = sha256(String(code).trim());
+  const expectedBuf = Buffer.from(record.code_hash, 'hex');
+  const inputBuf = Buffer.from(inputHash, 'hex');
+  const isMatch =
+    expectedBuf.length === inputBuf.length &&
+    crypto.timingSafeEqual(expectedBuf, inputBuf);
+
+  if (!isMatch) {
+    const nextAttempts = record.attempts + 1;
+    await supabase
+      .from('email_verifications')
+      .update({ attempts: nextAttempts })
+      .eq('id', record.id);
+    const remaining = Math.max(0, 5 - nextAttempts);
+    return {
+      ok: false,
+      reason:
+        remaining > 0
+          ? `인증코드가 일치하지 않습니다. (남은 시도 횟수: ${remaining}회)`
+          : '인증 시도 횟수를 초과했습니다. 새 인증 메일을 요청해 주세요.'
+    };
+  }
+
+  // 1회용 사용 처리 (동시 요청 방지를 위해 used_at IS NULL 조건 포함)
+  const { data: updated, error: useErr } = await supabase
+    .from('email_verifications')
+    .update({ used_at: nowIso })
+    .eq('id', record.id)
+    .is('used_at', null)
+    .select('id');
+
+  throwIfError(useErr, '인증코드 사용 처리 실패');
+  if (!updated || updated.length === 0) {
+    return { ok: false, reason: '이미 사용된 인증코드입니다.' };
+  }
+
+  return { ok: true, email };
+}
+
+export async function verifyMagicToken(token) {
+  const supabase = getSupabase();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const tokenHash = sha256(String(token).trim());
+
+  const { data: record, error } = await supabase
+    .from('email_verifications')
+    .select('id, email, expires_at, used_at')
+    .eq('token_hash', tokenHash)
+    .limit(1)
+    .maybeSingle();
+
+  throwIfError(error, '인증 링크 조회 실패');
+
+  if (!record || record.used_at !== null) {
+    return { ok: false, reason: '이미 사용되었거나 유효하지 않은 인증 링크입니다.' };
+  }
+
+  if (new Date(record.expires_at).getTime() < nowMs) {
+    await supabase
+      .from('email_verifications')
+      .update({ used_at: nowIso })
+      .eq('id', record.id);
+    return { ok: false, reason: '만료된 인증 링크입니다. 새 인증 메일을 요청해 주세요.' };
+  }
+
+  const { data: updated, error: useErr } = await supabase
+    .from('email_verifications')
+    .update({ used_at: nowIso })
+    .eq('id', record.id)
+    .is('used_at', null)
+    .select('id');
+
+  throwIfError(useErr, '인증 링크 사용 처리 실패');
+  if (!updated || updated.length === 0) {
+    return { ok: false, reason: '이미 사용된 인증 링크입니다.' };
+  }
+
+  return { ok: true, email: record.email };
+}
+
+export async function createSession(email, ttlHours = 24) {
+  const supabase = getSupabase();
+  const expiresAtMs = Date.now() + ttlHours * 60 * 60 * 1000;
+  const token = generateToken(32);
+
+  const { error } = await supabase.from('sessions').insert({
+    token_hash: sha256(token),
+    email,
+    expires_at: new Date(expiresAtMs).toISOString()
+  });
+  throwIfError(error, '세션 생성 실패');
+
+  return { token, expiresAt: expiresAtMs };
+}
+
+export async function getSessionByToken(token) {
+  if (!token) return null;
+  const supabase = getSupabase();
+  const { data: row, error } = await supabase
+    .from('sessions')
+    .select('id, email, expires_at')
+    .eq('token_hash', sha256(token))
+    .limit(1)
+    .maybeSingle();
+
+  throwIfError(error, '세션 조회 실패');
+  if (!row) return null;
+
+  if (new Date(row.expires_at).getTime() < Date.now()) {
+    await supabase.from('sessions').delete().eq('id', row.id);
+    return null;
+  }
+  return row;
+}
+
+export async function deleteSessionByToken(token) {
+  if (!token) return;
+  const supabase = getSupabase();
+  await supabase.from('sessions').delete().eq('token_hash', sha256(token));
+}
+
+export async function createAdminSession(ttlHours = 12) {
+  const supabase = getSupabase();
+  const expiresAtMs = Date.now() + ttlHours * 60 * 60 * 1000;
+  const token = generateToken(32);
+
+  const { error } = await supabase.from('admin_sessions').insert({
+    token_hash: sha256(token),
+    expires_at: new Date(expiresAtMs).toISOString()
+  });
+  throwIfError(error, '관리자 세션 생성 실패');
+
+  return { token, expiresAt: expiresAtMs };
+}
+
+export async function getAdminSessionByToken(token) {
+  if (!token) return null;
+  const supabase = getSupabase();
+  const { data: row, error } = await supabase
+    .from('admin_sessions')
+    .select('id, expires_at')
+    .eq('token_hash', sha256(token))
+    .limit(1)
+    .maybeSingle();
+
+  throwIfError(error, '관리자 세션 조회 실패');
+  if (!row) return null;
+
+  if (new Date(row.expires_at).getTime() < Date.now()) {
+    await supabase.from('admin_sessions').delete().eq('id', row.id);
+    return null;
+  }
+  return row;
+}
+
+export async function deleteAdminSessionByToken(token) {
+  if (!token) return;
+  const supabase = getSupabase();
+  await supabase.from('admin_sessions').delete().eq('token_hash', sha256(token));
+}
+
+export async function getPetitionCount() {
+  const supabase = getSupabase();
+  const { count, error } = await supabase
+    .from('petitions')
+    .select('id', { count: 'exact', head: true });
+
+  throwIfError(error, '제출 인원수 조회 실패');
+  return Number(count || 0);
+}
+
+export async function getPetitionByEmail(email) {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('petitions')
+    .select(
+      `id, email, name, student_id, college,
+       certificate_original_name, certificate_size,
+       petition_agreement_text, petition_agreed, privacy_agreed, created_at, updated_at`
+    )
+    .eq('email', email)
+    .limit(1)
+    .maybeSingle();
+
+  throwIfError(error, '제출 내역 조회 실패');
+  return data || null;
+}
+
+export async function getPetitionInternalByEmail(email) {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('petitions')
+    .select(
+      `id, email, certificate_path, certificate_original_name, certificate_mime, certificate_size`
+    )
+    .eq('email', email)
+    .limit(1)
+    .maybeSingle();
+
+  throwIfError(error, '제출 내부 정보 조회 실패');
+  return data || null;
+}
+
+export async function updatePetitionByEmail(email, payload) {
+  const supabase = getSupabase();
+  const updateFields = {
+    name: payload.name,
+    student_id: payload.studentId,
+    college: payload.college,
+    petition_agreement_text: payload.petitionAgreementText,
+    petition_agreed: Boolean(payload.petitionAgreed),
+    privacy_agreed: Boolean(payload.privacyAgreed),
+    updated_at: new Date().toISOString()
+  };
+
+  if (payload.certificatePath) {
+    updateFields.certificate_path = payload.certificatePath;
+    updateFields.certificate_original_name = payload.certificateOriginalName;
+    updateFields.certificate_mime = payload.certificateMime;
+    updateFields.certificate_size = payload.certificateSize;
+  }
+
+  const { data, error } = await supabase
+    .from('petitions')
+    .update(updateFields)
+    .eq('email', email)
+    .select('id')
+    .maybeSingle();
+
+  throwIfError(error, '연서명 수정 실패');
+  return data || null;
+}
+
+export async function deletePetitionByEmail(email) {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('petitions')
+    .delete()
+    .eq('email', email)
+    .select('id, certificate_path')
+    .maybeSingle();
+
+  throwIfError(error, '연서명 삭제 실패');
+  return data || null;
+}
+
+export async function createPetition(payload) {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('petitions')
+    .insert({
+      email: payload.email,
+      name: payload.name,
+      student_id: payload.studentId,
+      college: payload.college,
+      certificate_path: payload.certificatePath,
+      certificate_original_name: payload.certificateOriginalName,
+      certificate_mime: payload.certificateMime,
+      certificate_size: payload.certificateSize,
+      petition_agreement_text: payload.petitionAgreementText,
+      petition_agreed: Boolean(payload.petitionAgreed),
+      privacy_agreed: Boolean(payload.privacyAgreed)
+    })
+    .select('id, created_at')
+    .single();
+
+  throwIfError(error, '연서명 저장 실패');
+  return { id: data.id, createdAt: data.created_at };
+}
+
+export async function listAllPetitions() {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('petitions')
+    .select(
+      `id, email, name, student_id, college,
+       certificate_original_name, certificate_mime, certificate_size,
+       petition_agreement_text, petition_agreed, privacy_agreed, created_at`
+    )
+    .order('created_at', { ascending: false });
+
+  throwIfError(error, '전체 제출 목록 조회 실패');
+  return data || [];
+}
+
+export async function getPetitionFileById(id) {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('petitions')
+    .select('id, certificate_path, certificate_original_name, certificate_mime')
+    .eq('id', id)
+    .limit(1)
+    .maybeSingle();
+
+  throwIfError(error, '첨부파일 정보 조회 실패');
+  return data || null;
+}
+
+// ==================== Supabase Storage (재학증명서) ====================
+export async function createCertificateUploadUrl(storagePath) {
+  const supabase = getSupabase();
+  const bucket = getStorageBucket();
+  const { data, error } = await supabase.storage
+    .from(bucket)
+    .createSignedUploadUrl(storagePath);
+
+  throwIfError(error, '재학증명서 업로드 URL 생성 실패');
+  return data; // { signedUrl, token, path }
+}
+
+export async function verifyCertificateExists(storagePath) {
+  const supabase = getSupabase();
+  const bucket = getStorageBucket();
+  const folder = path.posix.dirname(storagePath);
+  const fileName = path.posix.basename(storagePath);
+
+  const { data, error } = await supabase.storage.from(bucket).list(folder, {
+    limit: 100,
+    search: fileName
+  });
+
+  throwIfError(error, '업로드 파일 확인 실패');
+  return Boolean(data?.some((item) => item.name === fileName));
+}
+
+export async function removeCertificate(storagePath) {
+  if (!storagePath) return;
+  try {
+    const supabase = getSupabase();
+    const bucket = getStorageBucket();
+    await supabase.storage.from(bucket).remove([storagePath]);
+  } catch {
+    // 정리 실패는 무시
+  }
+}
+
+export async function downloadCertificateBuffer(storagePath) {
+  const supabase = getSupabase();
+  const bucket = getStorageBucket();
+  const { data, error } = await supabase.storage.from(bucket).download(storagePath);
+  throwIfError(error, '재학증명서 다운로드 실패');
+  const arrayBuffer = await data.arrayBuffer();
+  return Buffer.from(arrayBuffer);
+}

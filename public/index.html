@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>수원대학교 학생 연서명</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <div class="hero-inner">
+        <div class="hero-top">
+          <span class="univ-badge">SUWON UNIVERSITY · @suwon.ac.kr 전용</span>
+          <a class="admin-link" href="/admin">관리자 페이지</a>
+        </div>
+        <h1 id="petitionTitle">수원대학교 학생 연서명</h1>
+        <p class="hero-subtitle" id="petitionSubtitle">
+          수원대학교 재학생(@suwon.ac.kr) 이메일 인증 후 참여할 수 있는 공식 연서명 페이지입니다.
+        </p>
+
+        <!-- 상단부: 현재까지 제출한 인원수 -->
+        <section class="counter-card" aria-label="현재 연서명 참여 현황">
+          <div class="counter-row">
+            <div class="counter-label">
+              <span class="live-dot" aria-hidden="true"></span>
+              현재까지 연서명 제출 인원
+            </div>
+            <div>
+              <span class="counter-value" id="submissionCount">0</span>
+              <span class="counter-unit">명</span>
+            </div>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="counter-meta">
+            <span id="progressPercent">목표 달성률 0%</span>
+            <span id="targetCountText">목표 600명</span>
+          </div>
+        </section>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- 전역 메시지 영역 -->
+      <div id="globalAlert" class="alert hidden" role="alert"></div>
+
+      <!-- 로그인 상태 바 (인증 완료 시 표시) -->
+      <div id="sessionBar" class="session-bar hidden">
+        <div class="session-info">
+          <span class="verified-pill">인증 완료</span>
+          <span id="loggedInEmail">-</span>
+        </div>
+        <button type="button" id="logoutBtn" class="btn btn-outline btn-sm">
+          로그아웃
+        </button>
+      </div>
+
+      <!-- 학교 이메일(@suwon.ac.kr) 1회용 인증 카드 (미인증 시 표시) -->
+      <section id="authSection" class="card">
+        <h2 class="card-title">학교 이메일 로그인 (참여 인증)</h2>
+        <p class="card-desc">
+          연서명 내용은 누구나 열람할 수 있으며, 참여(제출·수정·삭제)를 위해서는 수원대학교
+          이메일(<strong>@suwon.ac.kr</strong>) 1회용 인증 로그인이 필요합니다.
+        </p>
+
+        <form id="requestCodeForm" novalidate>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="field-label" for="schoolEmail">
+              수원대학교 이메일<span class="required-mark">*</span>
+            </label>
+            <div class="email-input-row">
+              <input
+                type="email"
+                id="schoolEmail"
+                name="email"
+                placeholder="예: honggildong@suwon.ac.kr"
+                autocomplete="email"
+                required
+              />
+              <button type="submit" id="sendCodeBtn" class="btn btn-primary">
+                인증 메시지 발송
+              </button>
+            </div>
+            <div class="field-hint">
+              입력한 <strong>@suwon.ac.kr</strong> 메일로 1회용 6자리 인증코드와 인증 링크를 보내드립니다.
+            </div>
+          </div>
+        </form>
+
+        <!-- 개발 모드 테스트용 안내 (MAIL_MODE=dev일 때만 표시) -->
+        <div id="devMailBox" class="alert alert-dev hidden" style="margin-top: 16px; margin-bottom: 0;"></div>
+
+        <!-- 1회용 인증코드 입력 폼 -->
+        <form id="verifyCodeForm" class="hidden" novalidate>
+          <hr style="border: 0; border-top: 1px solid var(--border-light); margin: 22px 0;" />
+          <div class="form-group">
+            <label class="field-label" for="otpCode">
+              1회용 인증코드 (6자리)<span class="required-mark">*</span>
+            </label>
+            <input
+              type="text"
+              id="otpCode"
+              class="otp-input"
+              inputmode="numeric"
+              maxlength="6"
+              placeholder="000000"
+              autocomplete="one-time-code"
+              required
+            />
+            <div class="field-hint" id="otpTimerHint">
+              메일로 전송된 6자리 숫자를 입력하거나, 메일 안의 인증 링크를 클릭해 주세요.
+            </div>
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <button type="submit" id="verifyCodeBtn" class="btn btn-primary" style="flex: 1;">
+              인증하고 로그인하기
+            </button>
+            <button type="button" id="resendBtn" class="btn btn-outline">
+              다시 보내기
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 이미 제출 완료한 경우: 내 제출 내역 + 수정/삭제 -->
+      <section id="submittedSection" class="card hidden">
+        <div class="alert alert-success" style="margin-bottom: 18px;">
+          <strong>연서명 참여가 완료되었습니다.</strong> 학교 이메일당 1회만 참여 가능하며, 아래에서 제출한 내용을 수정하거나 삭제(철회)할 수 있습니다.
+        </div>
+        <h2 class="card-title">내 제출 내역</h2>
+        <p class="card-desc">중복 제출은 불가하며, 내용 수정 및 제출 철회(삭제)만 가능합니다.</p>
+        <div class="receipt-grid" id="receiptGrid"></div>
+        <div class="action-row">
+          <button type="button" id="editSubmissionBtn" class="btn btn-primary">
+            내용 수정하기
+          </button>
+          <button type="button" id="deleteSubmissionBtn" class="btn btn-danger-outline">
+            제출 삭제(철회)하기
+          </button>
+        </div>
+      </section>
+
+      <!-- 연서명 페이지 (비로그인 시에도 내용/항목 열람 가능, 로그인 후 작성·제출·수정 가능) -->
+      <section id="petitionFormSection" class="card">
+        <h2 class="card-title" id="formSectionTitle">연서명 작성 및 제출</h2>
+        <p class="card-desc" id="petitionSummary"></p>
+
+        <div id="loginRequiredBanner" class="alert alert-info hidden">
+          <strong>로그인이 필요합니다.</strong> 위에서 <strong>@suwon.ac.kr</strong> 학교 이메일
+          1회용 인증을 완료하시면 아래 양식을 작성해 연서명에 참여하실 수 있습니다.
+        </div>
+
+        <form id="petitionForm" novalidate>
+          <fieldset id="petitionFieldset" class="petition-fieldset">
+            <div class="form-grid">
+              <!-- 이름 -->
+              <div class="form-group">
+                <label class="field-label" for="nameInput">
+                  이름<span class="required-mark">*</span>
+                </label>
+                <input
+                  type="text"
+                  id="nameInput"
+                  name="name"
+                  placeholder="실명을 입력해 주세요"
+                  maxlength="50"
+                  required
+                />
+              </div>
+
+              <!-- 학번 -->
+              <div class="form-group">
+                <label class="field-label" for="studentIdInput">
+                  학번<span class="required-mark">*</span>
+                </label>
+                <input
+                  type="text"
+                  id="studentIdInput"
+                  name="studentId"
+                  placeholder="예: 20231234"
+                  maxlength="20"
+                  required
+                />
+              </div>
+
+              <!-- 소속대학 -->
+              <div class="form-group full">
+                <label class="field-label" for="collegeSelect">
+                  소속대학<span class="required-mark">*</span>
+                </label>
+                <select id="collegeSelect" name="collegeSelect" required>
+                  <option value="">소속대학을 선택해 주세요</option>
+                </select>
+                <input
+                  type="text"
+                  id="collegeCustomInput"
+                  class="hidden"
+                  style="margin-top: 10px;"
+                  placeholder="소속대학명을 직접 입력해 주세요"
+                  maxlength="80"
+                />
+              </div>
+
+              <!-- 재학증명서 파일 -->
+              <div class="form-group full">
+                <label class="field-label" for="certificateInput">
+                  재학증명서 파일<span class="required-mark" id="certRequiredMark">*</span>
+                </label>
+                <div id="existingCertNotice" class="field-hint hidden" style="margin-top: 0; margin-bottom: 8px; color: var(--navy); font-weight: 600;"></div>
+                <div class="dropzone" id="dropzone" tabindex="0" role="button">
+                  <div class="dropzone-title">클릭하거나 파일을 이곳에 끌어다 놓으세요</div>
+                  <div class="dropzone-sub">PDF, JPG, PNG, WEBP 파일 지원 (최대 10MB)</div>
+                  <input
+                    type="file"
+                    id="certificateInput"
+                    name="certificate"
+                    accept=".pdf,image/jpeg,image/png,image/webp"
+                    class="hidden"
+                  />
+                </div>
+                <div id="fileSelectedBox" class="file-selected hidden">
+                  <span class="file-selected-name" id="fileSelectedName"></span>
+                  <button type="button" id="removeFileBtn" class="btn btn-secondary btn-sm">
+                    삭제
+                  </button>
+                </div>
+              </div>
+
+              <!-- 연서 동의글 -->
+              <div class="form-group full">
+                <label class="field-label" for="agreementTextInput">
+                  연서 동의글<span class="required-mark">*</span>
+                </label>
+                <div class="agreement-box" id="petitionBodyBox"></div>
+                <label class="checkbox-row" style="margin-bottom: 12px;">
+                  <input type="checkbox" id="petitionAgreedCheck" />
+                  <span>위 연서명의 취지와 내용에 동의합니다. (필수)</span>
+                </label>
+                <textarea
+                  id="agreementTextInput"
+                  name="petitionAgreementText"
+                  maxlength="2000"
+                  placeholder="연서에 동참하는 동의글 또는 의견을 작성해 주세요. (5자 이상)"
+                  required
+                ></textarea>
+                <div class="char-counter"><span id="charCount">0</span> / 2,000자</div>
+              </div>
+
+              <!-- 개인정보 수집 및 이용안내 동의 여부 -->
+              <div class="form-group full">
+                <label class="field-label">
+                  개인정보 수집 및 이용안내 동의<span class="required-mark">*</span>
+                </label>
+                <div class="agreement-box">
+                  <table class="privacy-table">
+                    <tbody>
+                      <tr>
+                        <th>수집 주체</th>
+                        <td id="privacyCollector">-</td>
+                      </tr>
+                      <tr>
+                        <th>수집 목적</th>
+                        <td id="privacyPurpose">-</td>
+                      </tr>
+                      <tr>
+                        <th>수집 항목</th>
+                        <td id="privacyItems">-</td>
+                      </tr>
+                      <tr>
+                        <th>보유·이용기간</th>
+                        <td id="privacyRetention">-</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <p id="privacyRefusal" style="font-size: 12.5px; color: var(--text-light);"></p>
+                </div>
+                <label class="checkbox-row">
+                  <input type="checkbox" id="privacyAgreedCheck" />
+                  <span>개인정보 수집 및 이용안내를 확인하였으며 이에 동의합니다. (필수)</span>
+                </label>
+              </div>
+            </div>
+          </fieldset>
+
+          <!-- 비로그인 시 로그인 유도 버튼 -->
+          <button type="button" id="goToAuthBtn" class="btn btn-primary btn-block hidden">
+            학교 이메일(@suwon.ac.kr) 인증하고 참여하기
+          </button>
+
+          <!-- 로그인 시 제출 / 수정 버튼 -->
+          <div id="formSubmitActions" class="action-row hidden" style="margin-top: 6px;">
+            <button type="submit" id="submitPetitionBtn" class="btn btn-primary">
+              연서명 제출하기
+            </button>
+            <button type="button" id="cancelEditBtn" class="btn btn-outline hidden">
+              수정 취소
+            </button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span id="footerOrg">수원대학교 연서명 추진위원회</span> · 학교 이메일 인증 기반 연서명 시스템
+    </footer>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
