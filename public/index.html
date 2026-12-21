@@ -227,6 +227,46 @@
                 </div>
               </div>
 
+              <!-- 자필 서명 이미지 (선택) -->
+              <div class="form-group full">
+                <label class="field-label" for="signatureInput">
+                  자필 서명 이미지 <span style="font-weight: 500; color: var(--text-light);">(선택)</span>
+                </label>
+                <div
+                  id="existingSigNotice"
+                  class="field-hint hidden"
+                  style="margin-top: 0; margin-bottom: 8px; color: var(--navy); font-weight: 600;"
+                ></div>
+                <label
+                  id="clearSignatureRow"
+                  class="checkbox-row hidden"
+                  style="margin-bottom: 10px; padding: 9px 12px;"
+                >
+                  <input type="checkbox" id="clearSignatureCheck" />
+                  <span style="font-size: 13px;">기존에 등록한 자필 서명 이미지 삭제</span>
+                </label>
+                <div class="dropzone" id="signatureDropzone" tabindex="0" role="button">
+                  <div class="dropzone-title">자필 서명 이미지를 클릭하거나 끌어다 놓으세요</div>
+                  <div class="dropzone-sub">JPG, PNG, WEBP 이미지 지원 (최대 5MB)</div>
+                  <input
+                    type="file"
+                    id="signatureInput"
+                    name="signature"
+                    accept="image/jpeg,image/png,image/webp"
+                    class="hidden"
+                  />
+                </div>
+                <div id="sigSelectedBox" class="file-selected hidden">
+                  <span class="file-selected-name" id="sigSelectedName"></span>
+                  <button type="button" id="removeSigBtn" class="btn btn-secondary btn-sm">
+                    삭제
+                  </button>
+                </div>
+                <div id="sigPreviewWrap" class="signature-preview-wrap hidden">
+                  <img id="sigPreviewImg" class="signature-preview-img" alt="자필 서명 미리보기" />
+                </div>
+              </div>
+
               <!-- 연서 동의글 -->
               <div class="form-group full">
                 <label class="field-label" for="agreementTextInput">

@@ -45,6 +45,7 @@ const ADMIN_COOKIE = 'suwon_petition_admin';
 
 const publicDir = path.resolve(process.cwd(), 'public');
 const MAX_CERT_SIZE = 10 * 1024 * 1024; // 10MB
+const MAX_SIG_SIZE = 5 * 1024 * 1024; // 5MB
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp']);
 const ALLOWED_MIMES = new Set([
   'application/pdf',
@@ -52,6 +53,8 @@ const ALLOWED_MIMES = new Set([
   'image/png',
   'image/webp'
 ]);
+const ALLOWED_SIG_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const ALLOWED_SIG_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 function normalizeAndValidateSchoolEmail(rawEmail) {
   const email = String(rawEmail || '').trim().toLowerCase();
@@ -320,32 +323,45 @@ app.post('/api/auth/logout', async (req, res) => {
   }
 });
 
-// ==================== 재학증명서 Supabase Storage Signed Upload URL ====================
+// ==================== 재학증명서 / 자필 서명 Supabase Storage Signed Upload URL ====================
 app.post('/api/petition/upload-url', requireUser, async (req, res) => {
   try {
+    const kind = req.body?.kind === 'signature' ? 'signature' : 'certificate';
     const filename = String(req.body?.filename || '').trim();
     const mimeType = String(req.body?.mimeType || '').trim().toLowerCase();
     const size = Number(req.body?.size || 0);
 
     const ext = path.extname(filename).toLowerCase();
-    if (!ALLOWED_EXTENSIONS.has(ext) || !ALLOWED_MIMES.has(mimeType)) {
+    const allowedExt = kind === 'signature' ? ALLOWED_SIG_EXTENSIONS : ALLOWED_EXTENSIONS;
+    const allowedMime = kind === 'signature' ? ALLOWED_SIG_MIMES : ALLOWED_MIMES;
+    const maxSize = kind === 'signature' ? MAX_SIG_SIZE : MAX_CERT_SIZE;
+
+    if (!allowedExt.has(ext) || !allowedMime.has(mimeType)) {
       return res.status(400).json({
-        error: '재학증명서는 PDF, JPG, PNG, WEBP 형식만 업로드할 수 있습니다.'
+        error:
+          kind === 'signature'
+            ? '자필 서명은 JPG, PNG, WEBP 이미지 형식만 업로드할 수 있습니다.'
+            : '재학증명서는 PDF, JPG, PNG, WEBP 형식만 업로드할 수 있습니다.'
       });
     }
 
-    if (!Number.isFinite(size) || size <= 0 || size > MAX_CERT_SIZE) {
+    if (!Number.isFinite(size) || size <= 0 || size > maxSize) {
       return res.status(400).json({
-        error: '재학증명서 파일 크기는 1바이트 이상 최대 10MB 이하만 가능합니다.'
+        error:
+          kind === 'signature'
+            ? '자필 서명 이미지 크기는 최대 5MB까지 가능합니다.'
+            : '재학증명서 파일 크기는 1바이트 이상 최대 10MB 이하만 가능합니다.'
       });
     }
 
     const prefix = getUserStoragePrefix(req.userEmail);
-    const storagePath = `${prefix}/${Date.now()}-${crypto.randomUUID()}${ext}`;
+    const filePrefix = kind === 'signature' ? 'sig-' : '';
+    const storagePath = `${prefix}/${filePrefix}${Date.now()}-${crypto.randomUUID()}${ext}`;
     const signed = await createCertificateUploadUrl(storagePath);
 
     res.json({
       ok: true,
+      kind,
       signedUrl: signed.signedUrl,
       token: signed.token,
       path: signed.path || storagePath
@@ -358,11 +374,13 @@ app.post('/api/petition/upload-url', requireUser, async (req, res) => {
 // ==================== 연서명 제출 ====================
 app.post('/api/petition/submit', requireUser, async (req, res) => {
   const certificatePath = String(req.body?.certificatePath || '').trim();
+  const signaturePath = String(req.body?.signaturePath || '').trim();
 
   try {
     const existing = await getPetitionByEmail(req.userEmail);
     if (existing) {
       await removeCertificate(certificatePath);
+      if (signaturePath) await removeCertificate(signaturePath);
       return res.status(409).json({
         error: '이미 연서명을 제출하셨습니다. (학교 이메일당 1회만 참여 가능)'
       });
@@ -409,6 +427,40 @@ app.post('/api/petition/submit', requireUser, async (req, res) => {
       });
     }
 
+    // 선택 항목: 자필 서명 이미지 검증
+    let signatureFields = {};
+    if (signaturePath) {
+      const signatureOriginalName = String(req.body?.signatureOriginalName || '').trim();
+      const signatureMime = String(req.body?.signatureMime || '').trim().toLowerCase();
+      const signatureSize = Number(req.body?.signatureSize || 0);
+
+      if (
+        !signaturePath.startsWith(expectedPrefix) ||
+        signaturePath.includes('..') ||
+        !signatureOriginalName ||
+        !ALLOWED_SIG_MIMES.has(signatureMime) ||
+        !Number.isFinite(signatureSize) ||
+        signatureSize <= 0 ||
+        signatureSize > MAX_SIG_SIZE
+      ) {
+        return res.status(400).json({ error: '유효한 자필 서명 이미지 정보가 필요합니다.' });
+      }
+
+      const sigExists = await verifyCertificateExists(signaturePath);
+      if (!sigExists) {
+        return res.status(400).json({
+          error: '자필 서명 이미지 업로드가 완료되지 않았습니다. 다시 시도해 주세요.'
+        });
+      }
+
+      signatureFields = {
+        signaturePath,
+        signatureOriginalName: signatureOriginalName.replace(/[\r\n\0]/g, '').slice(0, 200),
+        signatureMime,
+        signatureSize
+      };
+    }
+
     if (!petitionAgreed) {
       return res.status(400).json({ error: '연서명 내용에 동의해 주셔야 제출할 수 있습니다.' });
     }
@@ -430,6 +482,7 @@ app.post('/api/petition/submit', requireUser, async (req, res) => {
       certificateOriginalName: certificateOriginalName.replace(/[\r\n\0]/g, '').slice(0, 200),
       certificateMime,
       certificateSize,
+      ...signatureFields,
       petitionAgreementText,
       petitionAgreed: true,
       privacyAgreed: true
@@ -450,6 +503,7 @@ app.post('/api/petition/submit', requireUser, async (req, res) => {
   } catch (err) {
     if (err?.pgCode === '23505') {
       await removeCertificate(certificatePath);
+      if (signaturePath) await removeCertificate(signaturePath);
       return res.status(409).json({
         error: '이미 연서명을 제출하셨습니다. (학교 이메일당 1회만 참여 가능)'
       });
@@ -461,11 +515,13 @@ app.post('/api/petition/submit', requireUser, async (req, res) => {
 // ==================== 내 연서명 수정 ====================
 app.put('/api/petition/me', requireUser, async (req, res) => {
   const newCertPath = String(req.body?.certificatePath || '').trim();
+  const newSigPath = String(req.body?.signaturePath || '').trim();
 
   try {
     const existing = await getPetitionInternalByEmail(req.userEmail);
     if (!existing) {
       if (newCertPath) await removeCertificate(newCertPath);
+      if (newSigPath) await removeCertificate(newSigPath);
       return res.status(404).json({ error: '수정할 연서명 제출 내역이 없습니다.' });
     }
 
@@ -475,41 +531,50 @@ app.put('/api/petition/me', requireUser, async (req, res) => {
     const petitionAgreementText = String(req.body?.petitionAgreementText || '').trim();
     const petitionAgreed = Boolean(req.body?.petitionAgreed);
     const privacyAgreed = Boolean(req.body?.privacyAgreed);
+    const clearSignature = Boolean(req.body?.clearSignature);
 
     if (!name || name.length < 2 || name.length > 50) {
       if (newCertPath) await removeCertificate(newCertPath);
+      if (newSigPath) await removeCertificate(newSigPath);
       return res.status(400).json({ error: '이름을 정확히 입력해 주세요. (2~50자)' });
     }
     if (!studentId || !/^[0-9A-Za-z-]{4,20}$/.test(studentId)) {
       if (newCertPath) await removeCertificate(newCertPath);
+      if (newSigPath) await removeCertificate(newSigPath);
       return res.status(400).json({ error: '학번을 정확히 입력해 주세요.' });
     }
     if (!college || college.length > 80) {
       if (newCertPath) await removeCertificate(newCertPath);
+      if (newSigPath) await removeCertificate(newSigPath);
       return res.status(400).json({ error: '소속대학을 선택하거나 입력해 주세요.' });
     }
     if (!petitionAgreed) {
       if (newCertPath) await removeCertificate(newCertPath);
+      if (newSigPath) await removeCertificate(newSigPath);
       return res.status(400).json({ error: '연서명 내용에 동의해 주셔야 수정할 수 있습니다.' });
     }
     if (!petitionAgreementText || petitionAgreementText.length < 5 || petitionAgreementText.length > 2000) {
       if (newCertPath) await removeCertificate(newCertPath);
+      if (newSigPath) await removeCertificate(newSigPath);
       return res.status(400).json({ error: '연서 동의글을 5자 이상 2,000자 이하로 작성해 주세요.' });
     }
     if (!privacyAgreed) {
       if (newCertPath) await removeCertificate(newCertPath);
+      if (newSigPath) await removeCertificate(newSigPath);
       return res.status(400).json({
         error: '개인정보 수집 및 이용안내에 동의해 주셔야 수정할 수 있습니다.'
       });
     }
 
+    const expectedPrefix = `${getUserStoragePrefix(req.userEmail)}/`;
     const updatePayload = {
       name,
       studentId,
       college,
       petitionAgreementText,
       petitionAgreed: true,
-      privacyAgreed: true
+      privacyAgreed: true,
+      clearSignature
     };
 
     // 새 재학증명서를 첨부한 경우에만 파일 교체
@@ -517,7 +582,6 @@ app.put('/api/petition/me', requireUser, async (req, res) => {
       const certificateOriginalName = String(req.body?.certificateOriginalName || '').trim();
       const certificateMime = String(req.body?.certificateMime || '').trim().toLowerCase();
       const certificateSize = Number(req.body?.certificateSize || 0);
-      const expectedPrefix = `${getUserStoragePrefix(req.userEmail)}/`;
 
       if (
         !newCertPath.startsWith(expectedPrefix) ||
@@ -546,11 +610,52 @@ app.put('/api/petition/me', requireUser, async (req, res) => {
       updatePayload.certificateSize = certificateSize;
     }
 
+    // 새 자필 서명 이미지를 첨부한 경우 교체
+    if (newSigPath) {
+      const signatureOriginalName = String(req.body?.signatureOriginalName || '').trim();
+      const signatureMime = String(req.body?.signatureMime || '').trim().toLowerCase();
+      const signatureSize = Number(req.body?.signatureSize || 0);
+
+      if (
+        !newSigPath.startsWith(expectedPrefix) ||
+        newSigPath.includes('..') ||
+        !signatureOriginalName ||
+        !ALLOWED_SIG_MIMES.has(signatureMime) ||
+        !Number.isFinite(signatureSize) ||
+        signatureSize <= 0 ||
+        signatureSize > MAX_SIG_SIZE
+      ) {
+        return res.status(400).json({ error: '유효한 자필 서명 이미지 정보가 필요합니다.' });
+      }
+
+      const sigExists = await verifyCertificateExists(newSigPath);
+      if (!sigExists) {
+        return res.status(400).json({
+          error: '자필 서명 이미지 업로드가 완료되지 않았습니다. 다시 시도해 주세요.'
+        });
+      }
+
+      updatePayload.signaturePath = newSigPath;
+      updatePayload.signatureOriginalName = signatureOriginalName
+        .replace(/[\r\n\0]/g, '')
+        .slice(0, 200);
+      updatePayload.signatureMime = signatureMime;
+      updatePayload.signatureSize = signatureSize;
+      updatePayload.clearSignature = false;
+    }
+
     await updatePetitionByEmail(req.userEmail, updatePayload);
 
-    // 새 파일로 교체 성공 시 기존 파일 정리
+    // 교체/삭제 성공 시 기존 파일 정리
     if (newCertPath && existing.certificate_path && existing.certificate_path !== newCertPath) {
       await removeCertificate(existing.certificate_path);
+    }
+    if (
+      (newSigPath || clearSignature) &&
+      existing.signature_path &&
+      existing.signature_path !== newSigPath
+    ) {
+      await removeCertificate(existing.signature_path);
     }
 
     const [submission, count] = await Promise.all([
@@ -566,6 +671,7 @@ app.put('/api/petition/me', requireUser, async (req, res) => {
     });
   } catch (err) {
     if (newCertPath) await removeCertificate(newCertPath);
+    if (newSigPath) await removeCertificate(newSigPath);
     handleServerError(res, err, '연서명 수정 중 오류가 발생했습니다.');
   }
 });
@@ -580,6 +686,9 @@ app.delete('/api/petition/me', requireUser, async (req, res) => {
 
     if (deleted.certificate_path) {
       await removeCertificate(deleted.certificate_path);
+    }
+    if (deleted.signature_path) {
+      await removeCertificate(deleted.signature_path);
     }
 
     const count = await getPetitionCount();
@@ -643,7 +752,7 @@ app.get('/api/admin/submissions', requireAdmin, async (_req, res) => {
     const items = await listAllPetitions();
     res.json({
       count: items.length,
-      items: items.map(({ certificate_path: _hidden, ...rest }) => rest)
+      items: items.map(({ certificate_path: _c, signature_path: _s, ...rest }) => rest)
     });
   } catch (err) {
     handleServerError(res, err, '제출 목록 조회 중 오류가 발생했습니다.');
@@ -658,7 +767,11 @@ app.post('/api/admin/certificate-urls', requireAdmin, async (req, res) => {
 
     const all = await listAllPetitions();
     const target = requestedIds ? all.filter((item) => requestedIds.has(item.id)) : all;
-    const paths = target.map((item) => item.certificate_path).filter(Boolean);
+    const paths = [];
+    for (const item of target) {
+      if (item.certificate_path) paths.push(item.certificate_path);
+      if (item.signature_path) paths.push(item.signature_path);
+    }
     const urlMap = await createSignedCertificateUrls(paths, 600);
 
     const items = target.map((item) => ({
@@ -670,17 +783,21 @@ app.post('/api/admin/certificate-urls', requireAdmin, async (req, res) => {
       certificate_original_name: item.certificate_original_name,
       certificate_mime: item.certificate_mime,
       certificate_size: item.certificate_size,
+      signature_original_name: item.signature_original_name || null,
+      signature_mime: item.signature_mime || null,
+      signature_size: item.signature_size || null,
       petition_agreement_text: item.petition_agreement_text,
       petition_agreed: item.petition_agreed,
       privacy_agreed: item.privacy_agreed,
       created_at: item.created_at,
       updated_at: item.updated_at,
-      signedUrl: urlMap.get(item.certificate_path) || null
+      signedUrl: urlMap.get(item.certificate_path) || null,
+      signatureSignedUrl: item.signature_path ? urlMap.get(item.signature_path) || null : null
     }));
 
     res.json({ ok: true, count: items.length, items });
   } catch (err) {
-    handleServerError(res, err, '재학증명서 다운로드 링크 발급 중 오류가 발생했습니다.');
+    handleServerError(res, err, '첨부파일 다운로드 링크 발급 중 오류가 발생했습니다.');
   }
 });
 
@@ -741,6 +858,25 @@ app.get('/api/admin/certificate/:id', requireAdmin, async (req, res) => {
     return res.redirect(signedUrl);
   } catch (err) {
     handleServerError(res, err, '재학증명서 파일을 불러오는 중 오류가 발생했습니다.');
+  }
+});
+
+app.get('/api/admin/signature/:id', requireAdmin, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: '잘못된 요청입니다.' });
+    }
+
+    const fileRecord = await getPetitionFileById(id);
+    if (!fileRecord || !fileRecord.signature_path) {
+      return res.status(404).json({ error: '첨부된 자필 서명 이미지가 없습니다.' });
+    }
+
+    const signedUrl = await createSignedCertificateUrl(fileRecord.signature_path, 300);
+    return res.redirect(signedUrl);
+  } catch (err) {
+    handleServerError(res, err, '자필 서명 이미지를 불러오는 중 오류가 발생했습니다.');
   }
 });
 

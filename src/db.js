@@ -278,6 +278,7 @@ export async function getPetitionByEmail(email) {
     .select(
       `id, email, name, student_id, college,
        certificate_original_name, certificate_size,
+       signature_original_name, signature_size,
        petition_agreement_text, petition_agreed, privacy_agreed, created_at, updated_at`
     )
     .eq('email', email)
@@ -293,7 +294,8 @@ export async function getPetitionInternalByEmail(email) {
   const { data, error } = await supabase
     .from('petitions')
     .select(
-      `id, email, certificate_path, certificate_original_name, certificate_mime, certificate_size`
+      `id, email, certificate_path, certificate_original_name, certificate_mime, certificate_size,
+       signature_path, signature_original_name, signature_mime, signature_size`
     )
     .eq('email', email)
     .limit(1)
@@ -322,6 +324,18 @@ export async function updatePetitionByEmail(email, payload) {
     updateFields.certificate_size = payload.certificateSize;
   }
 
+  if (payload.signaturePath) {
+    updateFields.signature_path = payload.signaturePath;
+    updateFields.signature_original_name = payload.signatureOriginalName;
+    updateFields.signature_mime = payload.signatureMime;
+    updateFields.signature_size = payload.signatureSize;
+  } else if (payload.clearSignature) {
+    updateFields.signature_path = null;
+    updateFields.signature_original_name = null;
+    updateFields.signature_mime = null;
+    updateFields.signature_size = null;
+  }
+
   const { data, error } = await supabase
     .from('petitions')
     .update(updateFields)
@@ -339,7 +353,7 @@ export async function deletePetitionByEmail(email) {
     .from('petitions')
     .delete()
     .eq('email', email)
-    .select('id, certificate_path')
+    .select('id, certificate_path, signature_path')
     .maybeSingle();
 
   throwIfError(error, '연서명 삭제 실패');
@@ -359,6 +373,10 @@ export async function createPetition(payload) {
       certificate_original_name: payload.certificateOriginalName,
       certificate_mime: payload.certificateMime,
       certificate_size: payload.certificateSize,
+      signature_path: payload.signaturePath || null,
+      signature_original_name: payload.signatureOriginalName || null,
+      signature_mime: payload.signatureMime || null,
+      signature_size: payload.signatureSize || null,
       petition_agreement_text: payload.petitionAgreementText,
       petition_agreed: Boolean(payload.petitionAgreed),
       privacy_agreed: Boolean(payload.privacyAgreed)
@@ -377,6 +395,7 @@ export async function listAllPetitions() {
     .select(
       `id, email, name, student_id, college,
        certificate_path, certificate_original_name, certificate_mime, certificate_size,
+       signature_path, signature_original_name, signature_mime, signature_size,
        petition_agreement_text, petition_agreed, privacy_agreed, created_at, updated_at`
     )
     .order('created_at', { ascending: false });
@@ -389,7 +408,10 @@ export async function getPetitionFileById(id) {
   const supabase = getSupabase();
   const { data, error } = await supabase
     .from('petitions')
-    .select('id, certificate_path, certificate_original_name, certificate_mime')
+    .select(
+      `id, certificate_path, certificate_original_name, certificate_mime,
+       signature_path, signature_original_name, signature_mime`
+    )
     .eq('id', id)
     .limit(1)
     .maybeSingle();

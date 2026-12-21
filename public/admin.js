@@ -60,6 +60,7 @@ function buildAgreementText(item) {
     `제출 일시: ${formatKst(item.created_at)}`,
     `최근 수정 일시: ${formatKst(item.updated_at || item.created_at)}`,
     `재학증명서 파일명: ${item.certificate_original_name}`,
+    `자필 서명 파일명: ${item.signature_original_name || '미첨부'}`,
     `연서명 내용 동의: ${item.petition_agreed ? '동의' : '미동의'}`,
     `개인정보 수집 및 이용 동의: ${item.privacy_agreed ? '동의' : '미동의'}`,
     '',
@@ -168,6 +169,15 @@ async function downloadSingleZip(item, buttonEl) {
       zip.file(certName, blob);
     }
 
+    if (target.signatureSignedUrl) {
+      const sigRes = await fetch(target.signatureSignedUrl);
+      if (sigRes.ok) {
+        const sigBlob = await sigRes.blob();
+        const sigName = `자필서명_${sanitizeFilename(target.signature_original_name, 'signature.png')}`;
+        zip.file(sigName, sigBlob);
+      }
+    }
+
     const zipBlob = await zip.generateAsync({ type: 'blob' });
     triggerBlobDownload(zipBlob, `${baseName}.zip`);
   } catch (err) {
@@ -233,6 +243,19 @@ async function downloadAllZip() {
           }
         }
 
+        if (item.signatureSignedUrl) {
+          try {
+            const sigRes = await fetch(item.signatureSignedUrl);
+            if (sigRes.ok) {
+              const sigBlob = await sigRes.blob();
+              const sigName = `자필서명_${sanitizeFilename(item.signature_original_name, 'signature.png')}`;
+              folder.file(sigName, sigBlob);
+            }
+          } catch {
+            // 자필 서명 개별 실패는 전체 ZIP 생성을 중단하지 않음
+          }
+        }
+
         completed++;
         showZipProgress(`재학증명서 수집 중... (${completed} / ${total}명)`);
       }
@@ -288,7 +311,7 @@ function renderTable(items) {
   if (!items.length) {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
-    td.colSpan = 9;
+    td.colSpan = 10;
     td.style.textAlign = 'center';
     td.style.padding = '28px';
     td.style.color = '#64748b';
@@ -326,6 +349,22 @@ function renderTable(items) {
     link.style.fontWeight = '600';
     fileTd.appendChild(link);
     tr.appendChild(fileTd);
+
+    const sigTd = document.createElement('td');
+    if (item.signature_original_name) {
+      const sigLink = document.createElement('a');
+      sigLink.href = `/api/admin/signature/${item.id}`;
+      sigLink.target = '_blank';
+      sigLink.rel = 'noopener noreferrer';
+      sigLink.textContent = item.signature_original_name;
+      sigLink.style.color = '#1d4ed8';
+      sigLink.style.fontWeight = '600';
+      sigTd.appendChild(sigLink);
+    } else {
+      sigTd.style.color = '#94a3b8';
+      sigTd.textContent = '-';
+    }
+    tr.appendChild(sigTd);
 
     const agreeTd = document.createElement('td');
     agreeTd.style.maxWidth = '260px';

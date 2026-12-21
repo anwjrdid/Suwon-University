@@ -9,6 +9,8 @@ const state = {
   otpExpiresAt: null,
   timerId: null,
   selectedFile: null,
+  selectedSignatureFile: null,
+  signaturePreviewUrl: null,
   colleges: []
 };
 
@@ -59,6 +61,16 @@ const els = {
   fileSelectedBox: document.getElementById('fileSelectedBox'),
   fileSelectedName: document.getElementById('fileSelectedName'),
   removeFileBtn: document.getElementById('removeFileBtn'),
+  existingSigNotice: document.getElementById('existingSigNotice'),
+  clearSignatureRow: document.getElementById('clearSignatureRow'),
+  clearSignatureCheck: document.getElementById('clearSignatureCheck'),
+  signatureDropzone: document.getElementById('signatureDropzone'),
+  signatureInput: document.getElementById('signatureInput'),
+  sigSelectedBox: document.getElementById('sigSelectedBox'),
+  sigSelectedName: document.getElementById('sigSelectedName'),
+  removeSigBtn: document.getElementById('removeSigBtn'),
+  sigPreviewWrap: document.getElementById('sigPreviewWrap'),
+  sigPreviewImg: document.getElementById('sigPreviewImg'),
   petitionAgreedCheck: document.getElementById('petitionAgreedCheck'),
   agreementTextInput: document.getElementById('agreementTextInput'),
   charCount: document.getElementById('charCount'),
@@ -130,7 +142,9 @@ function resetPetitionForm() {
   els.collegeCustomInput.classList.add('hidden');
   els.collegeCustomInput.value = '';
   els.charCount.textContent = '0';
+  els.clearSignatureCheck.checked = false;
   setSelectedFile(null);
+  setSelectedSignatureFile(null);
 }
 
 function populateFormForEdit(submission) {
@@ -152,6 +166,8 @@ function populateFormForEdit(submission) {
   }
 
   setSelectedFile(null);
+  setSelectedSignatureFile(null);
+  els.clearSignatureCheck.checked = false;
   els.agreementTextInput.value = submission.petition_agreement_text || '';
   els.charCount.textContent = String(els.agreementTextInput.value.length);
   els.petitionAgreedCheck.checked = Boolean(submission.petition_agreed);
@@ -167,6 +183,12 @@ function renderReceipt(submission) {
     [
       '재학증명서',
       `${submission.certificate_original_name} (${formatBytes(submission.certificate_size)})`
+    ],
+    [
+      '자필 서명',
+      submission.signature_original_name
+        ? `${submission.signature_original_name} (${formatBytes(submission.signature_size)})`
+        : '미첨부'
     ],
     ['연서 동의글', submission.petition_agreement_text],
     ['동의 여부', '연서 내용 동의 · 개인정보 수집 및 이용 동의'],
@@ -207,6 +229,8 @@ function renderView() {
     els.formSubmitActions.classList.add('hidden');
     els.existingCertNotice.classList.add('hidden');
     els.certRequiredMark.classList.remove('hidden');
+    els.existingSigNotice.classList.add('hidden');
+    els.clearSignatureRow.classList.add('hidden');
     return;
   }
 
@@ -238,12 +262,22 @@ function renderView() {
     els.certRequiredMark.classList.add('hidden');
     els.existingCertNotice.classList.remove('hidden');
     els.existingCertNotice.textContent = `현재 첨부된 재학증명서: ${state.submission.certificate_original_name} (${formatBytes(state.submission.certificate_size)}) · 새 파일을 선택하지 않으면 기존 파일이 유지됩니다.`;
+    if (state.submission.signature_original_name) {
+      els.existingSigNotice.classList.remove('hidden');
+      els.existingSigNotice.textContent = `현재 첨부된 자필 서명: ${state.submission.signature_original_name} (${formatBytes(state.submission.signature_size)}) · 새 이미지를 선택하지 않으면 유지됩니다.`;
+      els.clearSignatureRow.classList.remove('hidden');
+    } else {
+      els.existingSigNotice.classList.add('hidden');
+      els.clearSignatureRow.classList.add('hidden');
+    }
   } else {
     els.formSectionTitle.textContent = '연서명 작성 및 제출';
     els.submitPetitionBtn.textContent = '연서명 제출하기';
     els.cancelEditBtn.classList.add('hidden');
     els.certRequiredMark.classList.remove('hidden');
     els.existingCertNotice.classList.add('hidden');
+    els.existingSigNotice.classList.add('hidden');
+    els.clearSignatureRow.classList.add('hidden');
   }
 }
 
@@ -577,15 +611,87 @@ els.certificateInput.addEventListener('change', () => {
 
 els.removeFileBtn.addEventListener('click', () => setSelectedFile(null));
 
+// 자필 서명 이미지 업로드 UI 처리
+function setSelectedSignatureFile(file) {
+  if (state.signaturePreviewUrl) {
+    URL.revokeObjectURL(state.signaturePreviewUrl);
+    state.signaturePreviewUrl = null;
+  }
+
+  if (!file) {
+    state.selectedSignatureFile = null;
+    els.signatureInput.value = '';
+    els.sigSelectedBox.classList.add('hidden');
+    els.sigPreviewWrap.classList.add('hidden');
+    els.sigPreviewImg.removeAttribute('src');
+    return;
+  }
+
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+  if (!allowedTypes.includes(file.type)) {
+    showAlert('자필 서명은 JPG, PNG, WEBP 이미지 형식만 첨부할 수 있습니다.', 'error');
+    return;
+  }
+
+  const maxSize = 5 * 1024 * 1024;
+  if (file.size > maxSize) {
+    showAlert('자필 서명 이미지는 최대 5MB까지 업로드할 수 있습니다.', 'error');
+    return;
+  }
+
+  state.selectedSignatureFile = file;
+  els.clearSignatureCheck.checked = false;
+  els.sigSelectedName.textContent = `${file.name} (${formatBytes(file.size)})`;
+  els.sigSelectedBox.classList.remove('hidden');
+  state.signaturePreviewUrl = URL.createObjectURL(file);
+  els.sigPreviewImg.src = state.signaturePreviewUrl;
+  els.sigPreviewWrap.classList.remove('hidden');
+}
+
+els.signatureDropzone.addEventListener('click', () => {
+  if (!state.authenticated) return;
+  els.signatureInput.click();
+});
+els.signatureDropzone.addEventListener('keydown', (e) => {
+  if (!state.authenticated) return;
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    els.signatureInput.click();
+  }
+});
+els.signatureDropzone.addEventListener('dragover', (e) => {
+  if (!state.authenticated) return;
+  e.preventDefault();
+  els.signatureDropzone.classList.add('dragover');
+});
+els.signatureDropzone.addEventListener('dragleave', () => {
+  els.signatureDropzone.classList.remove('dragover');
+});
+els.signatureDropzone.addEventListener('drop', (e) => {
+  if (!state.authenticated) return;
+  e.preventDefault();
+  els.signatureDropzone.classList.remove('dragover');
+  if (e.dataTransfer.files?.length) {
+    setSelectedSignatureFile(e.dataTransfer.files[0]);
+  }
+});
+els.signatureInput.addEventListener('change', () => {
+  if (els.signatureInput.files?.length) {
+    setSelectedSignatureFile(els.signatureInput.files[0]);
+  }
+});
+els.removeSigBtn.addEventListener('click', () => setSelectedSignatureFile(null));
+
 els.agreementTextInput.addEventListener('input', () => {
   els.charCount.textContent = String(els.agreementTextInput.value.length);
 });
 
-async function uploadSelectedFileToStorage(file) {
+async function uploadSelectedFileToStorage(file, kind = 'certificate') {
   const urlRes = await fetch('/api/petition/upload-url', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      kind,
       filename: file.name,
       mimeType: file.type,
       size: file.size
@@ -593,7 +699,7 @@ async function uploadSelectedFileToStorage(file) {
   });
   const urlData = await urlRes.json();
   if (!urlRes.ok) {
-    throw new Error(urlData.error || '재학증명서 업로드 준비에 실패했습니다.');
+    throw new Error(urlData.error || '파일 업로드 준비에 실패했습니다.');
   }
 
   const uploadRes = await fetch(urlData.signedUrl, {
@@ -605,7 +711,16 @@ async function uploadSelectedFileToStorage(file) {
     body: file
   });
   if (!uploadRes.ok) {
-    throw new Error('재학증명서 파일 업로드에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+    throw new Error('파일 업로드에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+  }
+
+  if (kind === 'signature') {
+    return {
+      signaturePath: urlData.path,
+      signatureOriginalName: file.name,
+      signatureMime: file.type,
+      signatureSize: file.size
+    };
   }
 
   return {
@@ -658,7 +773,13 @@ els.petitionForm.addEventListener('submit', async (e) => {
     let certFields = {};
     if (state.selectedFile) {
       els.submitPetitionBtn.textContent = '재학증명서 업로드 중...';
-      certFields = await uploadSelectedFileToStorage(state.selectedFile);
+      certFields = await uploadSelectedFileToStorage(state.selectedFile, 'certificate');
+    }
+
+    let sigFields = {};
+    if (state.selectedSignatureFile) {
+      els.submitPetitionBtn.textContent = '자필 서명 이미지 업로드 중...';
+      sigFields = await uploadSelectedFileToStorage(state.selectedSignatureFile, 'signature');
     }
 
     els.submitPetitionBtn.textContent = editing ? '수정 내용 저장 중...' : '연서명 저장 중...';
@@ -674,6 +795,8 @@ els.petitionForm.addEventListener('submit', async (e) => {
         studentId,
         college,
         ...certFields,
+        ...sigFields,
+        clearSignature: editing && els.clearSignatureCheck.checked && !state.selectedSignatureFile,
         petitionAgreementText: agreementText,
         petitionAgreed: true,
         privacyAgreed: true
@@ -688,6 +811,8 @@ els.petitionForm.addEventListener('submit', async (e) => {
 
     state.isEditing = false;
     setSelectedFile(null);
+    setSelectedSignatureFile(null);
+    els.clearSignatureCheck.checked = false;
     showAlert(data.message, 'success');
     applyAuthData({
       authenticated: true,
