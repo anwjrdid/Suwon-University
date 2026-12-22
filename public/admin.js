@@ -11,10 +11,20 @@ const adminEls = {
   zipProgress: document.getElementById('zipProgress'),
   logoutBtn: document.getElementById('adminLogoutBtn'),
   collegeStats: document.getElementById('collegeStats'),
-  tbody: document.getElementById('submissionsTbody')
+  tbody: document.getElementById('submissionsTbody'),
+  paginationBar: document.getElementById('paginationBar'),
+  paginationInfo: document.getElementById('paginationInfo'),
+  paginationButtons: document.getElementById('paginationButtons'),
+  agreementModal: document.getElementById('agreementModal'),
+  closeAgreementBtn: document.getElementById('closeAgreementBtn'),
+  agreementModalMeta: document.getElementById('agreementModalMeta'),
+  agreementModalText: document.getElementById('agreementModalText')
 };
 
+const PAGE_SIZE = 10;
 let allItems = [];
+let filteredItems = [];
+let currentPage = 1;
 
 function showAdminAlert(msg, type = 'error') {
   adminEls.alert.textContent = msg;
@@ -45,6 +55,21 @@ function sanitizeFilename(value, fallback = 'unknown') {
 function formatKst(value) {
   if (!value) return '-';
   return new Date(value).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
+}
+
+function formatCompactDate(value) {
+  if (!value) return '-';
+  const d = new Date(value);
+  const parts = new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(d);
+  const get = (t) => parts.find((p) => p.type === t)?.value || '';
+  return `${get('month')}/${get('day')} ${get('hour')}:${get('minute')}`;
 }
 
 function buildAgreementText(item) {
@@ -292,6 +317,42 @@ async function downloadAllZip() {
   }
 }
 
+// 연서 동의글 상세 팝업
+function openAgreementModal(item) {
+  const metaRows = [
+    ['제출 번호', `#${item.id}`],
+    ['이름 / 학번', `${item.name} (${item.student_id})`],
+    ['소속대학', item.college],
+    ['학교 이메일', item.email],
+    ['제출 일시', formatKst(item.created_at)]
+  ];
+
+  adminEls.agreementModalMeta.innerHTML = '';
+  for (const [label, val] of metaRows) {
+    const k = document.createElement('div');
+    k.style.fontWeight = '700';
+    k.style.color = '#64748b';
+    k.textContent = label;
+
+    const v = document.createElement('div');
+    v.style.fontWeight = '600';
+    v.style.color = '#0f172a';
+    v.style.wordBreak = 'break-word';
+    v.textContent = val;
+
+    adminEls.agreementModalMeta.append(k, v);
+  }
+
+  adminEls.agreementModalText.textContent = item.petition_agreement_text || '(내용 없음)';
+  adminEls.agreementModal.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeAgreementModal() {
+  adminEls.agreementModal.classList.add('hidden');
+  document.body.style.overflow = '';
+}
+
 function renderStats(items) {
   const counts = new Map();
   for (const item of items) {
@@ -304,6 +365,72 @@ function renderStats(items) {
     chip.textContent = `${college} ${cnt}명`;
     adminEls.collegeStats.appendChild(chip);
   }
+}
+
+function renderPagination(totalCount, totalPages) {
+  if (totalCount === 0) {
+    adminEls.paginationBar.classList.add('hidden');
+    return;
+  }
+
+  adminEls.paginationBar.classList.remove('hidden');
+  const start = (currentPage - 1) * PAGE_SIZE + 1;
+  const end = Math.min(totalCount, currentPage * PAGE_SIZE);
+  adminEls.paginationInfo.textContent = `총 ${totalCount}건 중 ${start}–${end}번째 (${currentPage} / ${totalPages} 페이지)`;
+
+  adminEls.paginationButtons.innerHTML = '';
+
+  const addBtn = (label, targetPage, { active = false, disabled = false } = {}) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `page-btn${active ? ' active' : ''}`;
+    btn.textContent = label;
+    btn.disabled = disabled;
+    if (!disabled && !active) {
+      btn.addEventListener('click', () => {
+        currentPage = targetPage;
+        renderCurrentPage();
+      });
+    }
+    adminEls.paginationButtons.appendChild(btn);
+  };
+
+  addBtn('이전', currentPage - 1, { disabled: currentPage <= 1 });
+
+  const windowSize = 7;
+  let startPage = Math.max(1, currentPage - Math.floor(windowSize / 2));
+  let endPage = Math.min(totalPages, startPage + windowSize - 1);
+  if (endPage - startPage + 1 < windowSize) {
+    startPage = Math.max(1, endPage - windowSize + 1);
+  }
+
+  if (startPage > 1) {
+    addBtn('1', 1);
+    if (startPage > 2) {
+      const dots = document.createElement('span');
+      dots.style.padding = '0 4px';
+      dots.style.color = '#64748b';
+      dots.textContent = '…';
+      adminEls.paginationButtons.appendChild(dots);
+    }
+  }
+
+  for (let p = startPage; p <= endPage; p++) {
+    addBtn(String(p), p, { active: p === currentPage });
+  }
+
+  if (endPage < totalPages) {
+    if (endPage < totalPages - 1) {
+      const dots = document.createElement('span');
+      dots.style.padding = '0 4px';
+      dots.style.color = '#64748b';
+      dots.textContent = '…';
+      adminEls.paginationButtons.appendChild(dots);
+    }
+    addBtn(String(totalPages), totalPages);
+  }
+
+  addBtn('다음', currentPage + 1, { disabled: currentPage >= totalPages });
 }
 
 function renderTable(items) {
@@ -325,17 +452,18 @@ function renderTable(items) {
     const tr = document.createElement('tr');
 
     const cells = [
-      String(item.id),
-      new Date(item.created_at).toLocaleString('ko-KR'),
-      item.name,
-      item.student_id,
-      item.college,
-      item.email
+      { text: String(item.id), title: String(item.id) },
+      { text: formatCompactDate(item.created_at), title: formatKst(item.created_at) },
+      { text: item.name, title: item.name },
+      { text: item.student_id, title: item.student_id },
+      { text: item.college, title: item.college },
+      { text: item.email, title: item.email }
     ];
 
-    for (const text of cells) {
+    for (const c of cells) {
       const td = document.createElement('td');
-      td.textContent = text;
+      td.textContent = c.text;
+      td.title = c.title;
       tr.appendChild(td);
     }
 
@@ -344,9 +472,9 @@ function renderTable(items) {
     link.href = `/api/admin/certificate/${item.id}`;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
+    link.className = 'cell-ellipsis-link';
     link.textContent = item.certificate_original_name;
-    link.style.color = '#1d4ed8';
-    link.style.fontWeight = '600';
+    link.title = item.certificate_original_name;
     fileTd.appendChild(link);
     tr.appendChild(fileTd);
 
@@ -356,9 +484,9 @@ function renderTable(items) {
       sigLink.href = `/api/admin/signature/${item.id}`;
       sigLink.target = '_blank';
       sigLink.rel = 'noopener noreferrer';
+      sigLink.className = 'cell-ellipsis-link';
       sigLink.textContent = item.signature_original_name;
-      sigLink.style.color = '#1d4ed8';
-      sigLink.style.fontWeight = '600';
+      sigLink.title = item.signature_original_name;
       sigTd.appendChild(sigLink);
     } else {
       sigTd.style.color = '#94a3b8';
@@ -367,13 +495,15 @@ function renderTable(items) {
     tr.appendChild(sigTd);
 
     const agreeTd = document.createElement('td');
-    agreeTd.style.maxWidth = '260px';
-    agreeTd.style.whiteSpace = 'pre-wrap';
-    agreeTd.textContent = item.petition_agreement_text;
+    const viewBtn = document.createElement('button');
+    viewBtn.type = 'button';
+    viewBtn.className = 'btn btn-outline btn-sm';
+    viewBtn.textContent = '내용보기';
+    viewBtn.addEventListener('click', () => openAgreementModal(item));
+    agreeTd.appendChild(viewBtn);
     tr.appendChild(agreeTd);
 
     const zipTd = document.createElement('td');
-    zipTd.style.whiteSpace = 'nowrap';
     const zipBtn = document.createElement('button');
     zipBtn.type = 'button';
     zipBtn.className = 'btn btn-outline btn-sm';
@@ -384,6 +514,17 @@ function renderTable(items) {
 
     adminEls.tbody.appendChild(tr);
   }
+}
+
+function renderCurrentPage() {
+  const totalCount = filteredItems.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  if (currentPage > totalPages) currentPage = totalPages;
+
+  const startIdx = (currentPage - 1) * PAGE_SIZE;
+  const pageItems = filteredItems.slice(startIdx, startIdx + PAGE_SIZE);
+  renderTable(pageItems);
+  renderPagination(totalCount, totalPages);
 }
 
 async function loadSubmissions() {
@@ -398,22 +539,23 @@ async function loadSubmissions() {
   allItems = data.items || [];
   adminEls.totalCount.textContent = String(data.count || 0);
   renderStats(allItems);
-  applyFilter();
+  applyFilter(false);
 }
 
-function applyFilter() {
+function applyFilter(resetPage = true) {
   const q = adminEls.searchInput.value.trim().toLowerCase();
   if (!q) {
-    renderTable(allItems);
-    return;
+    filteredItems = allItems;
+  } else {
+    filteredItems = allItems.filter((item) =>
+      [item.name, item.student_id, item.email, item.college, item.petition_agreement_text]
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    );
   }
-  const filtered = allItems.filter((item) =>
-    [item.name, item.student_id, item.email, item.college, item.petition_agreement_text]
-      .join(' ')
-      .toLowerCase()
-      .includes(q)
-  );
-  renderTable(filtered);
+  if (resetPage) currentPage = 1;
+  renderCurrentPage();
 }
 
 adminEls.loginForm.addEventListener('submit', async (e) => {
@@ -443,7 +585,17 @@ adminEls.logoutBtn.addEventListener('click', async () => {
 
 adminEls.refreshBtn.addEventListener('click', loadSubmissions);
 adminEls.downloadAllZipBtn.addEventListener('click', downloadAllZip);
-adminEls.searchInput.addEventListener('input', applyFilter);
+adminEls.searchInput.addEventListener('input', () => applyFilter(true));
+
+adminEls.closeAgreementBtn?.addEventListener('click', closeAgreementModal);
+adminEls.agreementModal?.addEventListener('click', (e) => {
+  if (e.target === adminEls.agreementModal) closeAgreementModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !adminEls.agreementModal.classList.contains('hidden')) {
+    closeAgreementModal();
+  }
+});
 
 (async () => {
   const res = await fetch('/api/admin/me');

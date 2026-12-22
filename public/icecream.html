@@ -8,7 +8,7 @@
   </head>
   <body>
     <header class="hero" style="padding-bottom: 48px;">
-      <div class="hero-inner" style="max-width: 1180px;">
+      <div class="hero-inner" style="max-width: 1280px;">
         <div class="hero-top">
           <span class="univ-badge">ADMIN · 연서명 관리 대시보드</span>
           <a class="admin-link" href="/">← 연서명 페이지로 돌아가기</a>
@@ -20,7 +20,7 @@
       </div>
     </header>
 
-    <main class="container" style="max-width: 1180px;">
+    <main class="container" style="max-width: 1280px;">
       <div id="adminAlert" class="alert hidden" role="alert"></div>
 
       <!-- 관리자 로그인 -->
@@ -67,7 +67,19 @@
         <div id="collegeStats" class="college-stats"></div>
 
         <div class="table-wrap">
-          <table class="data-table">
+          <table class="data-table admin-fixed-table">
+            <colgroup>
+              <col style="width: 4%;" />
+              <col style="width: 11%;" />
+              <col style="width: 7%;" />
+              <col style="width: 9%;" />
+              <col style="width: 12%;" />
+              <col style="width: 16%;" />
+              <col style="width: 13%;" />
+              <col style="width: 9%;" />
+              <col style="width: 10%;" />
+              <col style="width: 9%;" />
+            </colgroup>
             <thead>
               <tr>
                 <th>#</th>
@@ -85,8 +97,35 @@
             <tbody id="submissionsTbody"></tbody>
           </table>
         </div>
+
+        <div id="paginationBar" class="pagination-bar hidden">
+          <div id="paginationInfo" class="pagination-info"></div>
+          <div id="paginationButtons" class="pagination-buttons"></div>
+        </div>
       </section>
     </main>
+
+    <!-- 연서 동의글 내용보기 팝업 -->
+    <div
+      id="agreementModal"
+      class="modal-overlay hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="agreementModalTitle"
+    >
+      <div class="modal-dialog" style="max-width: 560px;">
+        <div class="modal-header">
+          <h2 id="agreementModalTitle" class="modal-title">연서 동의글 상세 보기</h2>
+          <button type="button" id="closeAgreementBtn" class="modal-close" aria-label="닫기">
+            &times;
+          </button>
+        </div>
+        <div class="modal-body">
+          <div id="agreementModalMeta" class="agreement-modal-meta"></div>
+          <div id="agreementModalText" class="agreement-modal-text"></div>
+        </div>
+      </div>
+    </div>
 
     <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
     <script src="/admin.js"></script>
