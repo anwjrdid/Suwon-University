@@ -1,27 +1,46 @@
 import nodemailer from 'nodemailer';
 
-function createTransporter() {
-  const host = process.env.SMTP_HOST;
-  const port = Number(process.env.SMTP_PORT || 587);
-  const secure = String(process.env.SMTP_SECURE || 'false').toLowerCase() === 'true';
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
+function readSmtpConfigs() {
+  const configs = [];
+  const baseHost = process.env.SMTP_HOST?.trim();
+  const basePort = Number(process.env.SMTP_PORT || 587);
+  const baseSecure = String(process.env.SMTP_SECURE || 'false').toLowerCase() === 'true';
 
-  if (!host || !user || !pass) {
-    return null;
+  const prefixes = ['SMTP', 'SMTP2', 'SMTP3'];
+  for (const prefix of prefixes) {
+    const user = process.env[`${prefix}_USER`]?.trim();
+    const pass = process.env[`${prefix}_PASS`]?.trim();
+    if (!user || !pass) continue;
+
+    const host = process.env[`${prefix}_HOST`]?.trim() || baseHost;
+    if (!host) continue;
+
+    const portRaw = process.env[`${prefix}_PORT`];
+    const port = portRaw !== undefined && portRaw !== '' ? Number(portRaw) : basePort;
+    const secureRaw = process.env[`${prefix}_SECURE`];
+    const secure =
+      secureRaw !== undefined && secureRaw !== ''
+        ? String(secureRaw).toLowerCase() === 'true'
+        : baseSecure;
+    const from = process.env[`${prefix}_FROM`]?.trim() || `수원대학교 연서명 <${user}>`;
+
+    configs.push({
+      label: prefix,
+      host,
+      port,
+      secure,
+      user,
+      pass,
+      from
+    });
   }
 
-  return nodemailer.createTransport({
-    host,
-    port,
-    secure,
-    auth: { user, pass }
-  });
+  return configs;
 }
 
 export async function sendVerificationEmail({ to, code, verifyUrl, ttlMinutes }) {
   const mailMode = (process.env.MAIL_MODE || 'dev').toLowerCase();
-  const transporter = mailMode === 'smtp' ? createTransporter() : null;
+  const smtpConfigs = mailMode === 'smtp' ? readSmtpConfigs() : [];
 
   const subject = `[수원대학교 연서명] 1회용 이메일 인증코드 (${code})`;
   const text = [
@@ -63,10 +82,38 @@ export async function sendVerificationEmail({ to, code, verifyUrl, ttlMinutes })
     </div>
   `;
 
-  if (transporter) {
-    const from = process.env.SMTP_FROM || process.env.SMTP_USER;
-    await transporter.sendMail({ from, to, subject, text, html });
-    return { delivered: true, devMode: false };
+  if (smtpConfigs.length > 0) {
+    // 다중 SMTP가 설정된 경우 부하 분산(랜덤 시작) + 실패 시 다음 계정으로 자동 Failover
+    const startIdx = Math.floor(Math.random() * smtpConfigs.length);
+    const ordered = [
+      ...smtpConfigs.slice(startIdx),
+      ...smtpConfigs.slice(0, startIdx)
+    ];
+
+    let lastErr = null;
+    for (const cfg of ordered) {
+      try {
+        const transporter = nodemailer.createTransport({
+          host: cfg.host,
+          port: cfg.port,
+          secure: cfg.secure,
+          auth: { user: cfg.user, pass: cfg.pass }
+        });
+        await transporter.sendMail({
+          from: cfg.from,
+          to,
+          subject,
+          text,
+          html
+        });
+        return { delivered: true, devMode: false, provider: cfg.label };
+      } catch (err) {
+        lastErr = err;
+        console.error(`[mailer failover] ${cfg.label} (${cfg.host}) failed:`, err?.message || err);
+      }
+    }
+
+    throw lastErr || new Error('모든 SMTP 계정에서 메일 발송에 실패했습니다.');
   }
 
   // 개발/테스트 모드: 콘솔에 출력
