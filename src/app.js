@@ -15,6 +15,7 @@ import {
   createSession,
   getSessionByToken,
   deleteSessionByToken,
+  extendSession,
   createAdminSession,
   getAdminSessionByToken,
   deleteAdminSessionByToken,
@@ -35,7 +36,8 @@ import {
 import { sendVerificationEmail } from './mailer.js';
 
 const ALLOWED_DOMAIN = (process.env.ALLOWED_EMAIL_DOMAIN || 'suwon.ac.kr').toLowerCase().trim();
-const SESSION_TTL_HOURS = Number(process.env.SESSION_TTL_HOURS || 24);
+// 로그아웃 전까지 같은 브라우저에서 로그인 유지 (365일 + 접속 시 자동 연장)
+const SESSION_TTL_HOURS = 24 * 365;
 const OTP_TTL_MINUTES = Number(process.env.OTP_TTL_MINUTES || 10);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'suwon-admin-2026';
 const IS_PROD = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
@@ -87,10 +89,12 @@ function getUserStoragePrefix(email) {
 }
 
 function setSessionCookie(res, token, expiresAt) {
+  const maxAge = Math.max(0, expiresAt - Date.now());
   res.cookie(USER_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
     secure: IS_PROD,
+    maxAge,
     expires: new Date(expiresAt),
     path: '/'
   });
@@ -298,6 +302,14 @@ app.get('/api/auth/me', async (req, res) => {
         authenticated: false,
         count
       });
+    }
+
+    // 남은 만료 기간이 330일 미만이면 자동으로 365일 연장 (로그아웃 전까지 로그인 유지)
+    const remainMs = new Date(session.expires_at).getTime() - Date.now();
+    const refreshThresholdMs = 330 * 24 * 60 * 60 * 1000;
+    if (remainMs < refreshThresholdMs) {
+      const nextExpiresAt = await extendSession(session.id, SESSION_TTL_HOURS);
+      setSessionCookie(res, token, nextExpiresAt);
     }
 
     const submission = await getPetitionByEmail(session.email);

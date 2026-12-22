@@ -221,6 +221,16 @@ export async function deleteSessionByToken(token) {
   await supabase.from('sessions').delete().eq('token_hash', sha256(token));
 }
 
+export async function extendSession(sessionId, ttlHours = 24 * 365) {
+  const supabase = getSupabase();
+  const expiresAtMs = Date.now() + ttlHours * 60 * 60 * 1000;
+  await supabase
+    .from('sessions')
+    .update({ expires_at: new Date(expiresAtMs).toISOString() })
+    .eq('id', sessionId);
+  return expiresAtMs;
+}
+
 export async function createAdminSession(ttlHours = 12) {
   const supabase = getSupabase();
   const expiresAtMs = Date.now() + ttlHours * 60 * 60 * 1000;
