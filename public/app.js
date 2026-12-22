@@ -324,7 +324,7 @@ async function loadInitialData() {
 
   const p = configData.petition;
   if (p) {
-    document.title = p.title;
+    document.title = String(p.title || '').replace(/\s+/g, ' ').trim();
     els.petitionTitle.textContent = p.title;
     els.petitionSubtitle.textContent = p.subtitle;
     els.petitionSummary.textContent = p.summary;
