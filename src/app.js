@@ -427,39 +427,39 @@ app.post('/api/petition/submit', requireUser, async (req, res) => {
       });
     }
 
-    // 필수 항목: 자필 서명 이미지 검증
-    if (!signaturePath) {
-      return res.status(400).json({ error: '자필 서명 이미지를 첨부해 주세요.' });
-    }
-    const signatureOriginalName = String(req.body?.signatureOriginalName || '').trim();
-    const signatureMime = String(req.body?.signatureMime || '').trim().toLowerCase();
-    const signatureSize = Number(req.body?.signatureSize || 0);
+    // 선택 항목: 자필 서명 이미지 검증
+    let signatureFields = {};
+    if (signaturePath) {
+      const signatureOriginalName = String(req.body?.signatureOriginalName || '').trim();
+      const signatureMime = String(req.body?.signatureMime || '').trim().toLowerCase();
+      const signatureSize = Number(req.body?.signatureSize || 0);
 
-    if (
-      !signaturePath.startsWith(expectedPrefix) ||
-      signaturePath.includes('..') ||
-      !signatureOriginalName ||
-      !ALLOWED_SIG_MIMES.has(signatureMime) ||
-      !Number.isFinite(signatureSize) ||
-      signatureSize <= 0 ||
-      signatureSize > MAX_SIG_SIZE
-    ) {
-      return res.status(400).json({ error: '유효한 자필 서명 이미지 정보가 필요합니다.' });
-    }
+      if (
+        !signaturePath.startsWith(expectedPrefix) ||
+        signaturePath.includes('..') ||
+        !signatureOriginalName ||
+        !ALLOWED_SIG_MIMES.has(signatureMime) ||
+        !Number.isFinite(signatureSize) ||
+        signatureSize <= 0 ||
+        signatureSize > MAX_SIG_SIZE
+      ) {
+        return res.status(400).json({ error: '유효한 자필 서명 이미지 정보가 필요합니다.' });
+      }
 
-    const sigExists = await verifyCertificateExists(signaturePath);
-    if (!sigExists) {
-      return res.status(400).json({
-        error: '자필 서명 이미지 업로드가 완료되지 않았습니다. 다시 시도해 주세요.'
-      });
-    }
+      const sigExists = await verifyCertificateExists(signaturePath);
+      if (!sigExists) {
+        return res.status(400).json({
+          error: '자필 서명 이미지 업로드가 완료되지 않았습니다. 다시 시도해 주세요.'
+        });
+      }
 
-    const signatureFields = {
-      signaturePath,
-      signatureOriginalName: signatureOriginalName.replace(/[\r\n\0]/g, '').slice(0, 200),
-      signatureMime,
-      signatureSize
-    };
+      signatureFields = {
+        signaturePath,
+        signatureOriginalName: signatureOriginalName.replace(/[\r\n\0]/g, '').slice(0, 200),
+        signatureMime,
+        signatureSize
+      };
+    }
 
     if (!petitionAgreed) {
       return res.status(400).json({ error: '연서명 내용에 동의해 주셔야 제출할 수 있습니다.' });
@@ -531,6 +531,7 @@ app.put('/api/petition/me', requireUser, async (req, res) => {
     const petitionAgreementText = String(req.body?.petitionAgreementText || '').trim();
     const petitionAgreed = Boolean(req.body?.petitionAgreed);
     const privacyAgreed = Boolean(req.body?.privacyAgreed);
+    const clearSignature = Boolean(req.body?.clearSignature);
 
     if (!name || name.length < 2 || name.length > 50) {
       if (newCertPath) await removeCertificate(newCertPath);
@@ -572,7 +573,8 @@ app.put('/api/petition/me', requireUser, async (req, res) => {
       college,
       petitionAgreementText,
       petitionAgreed: true,
-      privacyAgreed: true
+      privacyAgreed: true,
+      clearSignature
     };
 
     // 새 재학증명서를 첨부한 경우에만 파일 교체
@@ -639,15 +641,20 @@ app.put('/api/petition/me', requireUser, async (req, res) => {
         .slice(0, 200);
       updatePayload.signatureMime = signatureMime;
       updatePayload.signatureSize = signatureSize;
+      updatePayload.clearSignature = false;
     }
 
     await updatePetitionByEmail(req.userEmail, updatePayload);
 
-    // 교체 성공 시 기존 파일 정리
+    // 교체/삭제 성공 시 기존 파일 정리
     if (newCertPath && existing.certificate_path && existing.certificate_path !== newCertPath) {
       await removeCertificate(existing.certificate_path);
     }
-    if (newSigPath && existing.signature_path && existing.signature_path !== newSigPath) {
+    if (
+      (newSigPath || clearSignature) &&
+      existing.signature_path &&
+      existing.signature_path !== newSigPath
+    ) {
       await removeCertificate(existing.signature_path);
     }
 
