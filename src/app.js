@@ -715,8 +715,8 @@ app.delete('/api/petition/me', requireUser, async (req, res) => {
 });
 
 // ==================== 관리자 페이지 & API ====================
-app.get('/admin', (_req, res) => {
-  res.sendFile(path.join(publicDir, 'admin.html'));
+app.get('/icecream', (_req, res) => {
+  res.sendFile(path.join(publicDir, 'icecream.html'));
 });
 
 app.get('/api/admin/me', async (req, res) => {
