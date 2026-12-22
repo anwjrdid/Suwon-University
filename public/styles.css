@@ -62,20 +62,30 @@ body {
 }
 
 .guide-btn {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.34);
-  padding: 6px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  color: var(--navy);
+  border: none;
+  padding: 8px 15px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 800;
   font-family: inherit;
   cursor: pointer;
-  transition: background 0.15s;
+  box-shadow: 0 4px 14px rgba(10, 31, 66, 0.28);
+  transition: transform 0.12s, background 0.15s, box-shadow 0.15s;
 }
 
 .guide-btn:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: #eff6ff;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(10, 31, 66, 0.34);
+}
+
+.guide-btn:active {
+  transform: translateY(0);
 }
 
 /* 참여 방법 모달 */
