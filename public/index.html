@@ -11,7 +11,10 @@
       <div class="hero-inner">
         <div class="hero-top">
           <span class="univ-badge">SUWON UNIVERSITY · @suwon.ac.kr 전용</span>
-          <a class="admin-link" href="/admin">관리자 페이지</a>
+          <div class="hero-top-actions">
+            <a class="admin-link" href="/admin">관리자 페이지</a>
+            <button type="button" id="openGuideBtn" class="guide-btn">참여 방법</button>
+          </div>
         </div>
         <h1 id="petitionTitle">조희대 대법원장 탄핵 소추 규탄<br />수원대학교 학생 연서명</h1>
         <p class="hero-subtitle" id="petitionSubtitle">
@@ -344,6 +347,39 @@
     <footer class="footer">
       <span id="footerOrg">수원대학교 연서명 추진위원회</span> · 학교 이메일 인증 기반 연서명 시스템
     </footer>
+
+    <!-- 참여 방법 안내 모달 -->
+    <div id="guideModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <h2 id="guideModalTitle" class="modal-title">연서명 참여 방법 안내</h2>
+          <button type="button" id="closeGuideBtn" class="modal-close" aria-label="닫기">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="guide-link-box">
+            <div>
+              <strong>설명글 원문 사이트</strong>
+              <div style="font-size: 12px; color: var(--text-muted); word-break: break-all;">
+                https://everytime.kr/374616/v/423816834
+              </div>
+            </div>
+            <a
+              href="https://everytime.kr/374616/v/423816834"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-primary btn-sm"
+            >
+              에브리타임 글 보기
+            </a>
+          </div>
+          <div class="guide-images">
+            <img src="/guide/step1.jpg" alt="참여 방법 안내 1단계: 학교 포털 로그인 및 웹메일 이동" loading="lazy" />
+            <img src="/guide/step2.jpg" alt="참여 방법 안내 2단계: 학교 이메일 인증코드 확인" loading="lazy" />
+            <img src="/guide/step3.jpg" alt="참여 방법 안내 3단계: 인적사항 및 재학증명서 첨부 후 제출" loading="lazy" />
+          </div>
+        </div>
+      </div>
+    </div>
 
     <script src="/app.js"></script>
   </body>

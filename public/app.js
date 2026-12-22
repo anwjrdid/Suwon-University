@@ -84,7 +84,10 @@ const els = {
   formSubmitActions: document.getElementById('formSubmitActions'),
   submitPetitionBtn: document.getElementById('submitPetitionBtn'),
   cancelEditBtn: document.getElementById('cancelEditBtn'),
-  footerOrg: document.getElementById('footerOrg')
+  footerOrg: document.getElementById('footerOrg'),
+  openGuideBtn: document.getElementById('openGuideBtn'),
+  guideModal: document.getElementById('guideModal'),
+  closeGuideBtn: document.getElementById('closeGuideBtn')
 };
 
 function showAlert(message, type = 'error') {
@@ -826,6 +829,28 @@ els.petitionForm.addEventListener('submit', async (e) => {
     els.submitPetitionBtn.disabled = false;
     els.cancelEditBtn.disabled = false;
     els.submitPetitionBtn.textContent = state.isEditing ? '수정 내용 저장' : '연서명 제출하기';
+  }
+});
+
+// 참여 방법 모달 열기/닫기
+function openGuideModal() {
+  els.guideModal.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeGuideModal() {
+  els.guideModal.classList.add('hidden');
+  document.body.style.overflow = '';
+}
+
+els.openGuideBtn?.addEventListener('click', openGuideModal);
+els.closeGuideBtn?.addEventListener('click', closeGuideModal);
+els.guideModal?.addEventListener('click', (e) => {
+  if (e.target === els.guideModal) closeGuideModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !els.guideModal.classList.contains('hidden')) {
+    closeGuideModal();
   }
 });
 
