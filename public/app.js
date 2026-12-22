@@ -77,7 +77,10 @@ const els = {
   privacyCollector: document.getElementById('privacyCollector'),
   privacyPurpose: document.getElementById('privacyPurpose'),
   privacyItems: document.getElementById('privacyItems'),
+  privacyPublicScope: document.getElementById('privacyPublicScope'),
+  privacyDeliveryScope: document.getElementById('privacyDeliveryScope'),
   privacyRetention: document.getElementById('privacyRetention'),
+  privacyDestructionNotice: document.getElementById('privacyDestructionNotice'),
   privacyRefusal: document.getElementById('privacyRefusal'),
   privacyAgreedCheck: document.getElementById('privacyAgreedCheck'),
   goToAuthBtn: document.getElementById('goToAuthBtn'),
@@ -352,7 +355,16 @@ async function loadInitialData() {
       els.privacyCollector.textContent = p.privacyPolicy.collector;
       els.privacyPurpose.textContent = p.privacyPolicy.purpose;
       els.privacyItems.textContent = p.privacyPolicy.items;
+      if (els.privacyPublicScope) {
+        els.privacyPublicScope.textContent = p.privacyPolicy.publicScope || '-';
+      }
+      if (els.privacyDeliveryScope) {
+        els.privacyDeliveryScope.textContent = p.privacyPolicy.deliveryScope || '-';
+      }
       els.privacyRetention.textContent = p.privacyPolicy.retention;
+      if (els.privacyDestructionNotice) {
+        els.privacyDestructionNotice.textContent = p.privacyPolicy.destructionNotice || '-';
+      }
       els.privacyRefusal.textContent = p.privacyPolicy.refusalNotice;
     }
   }
