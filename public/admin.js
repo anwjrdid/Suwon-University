@@ -72,12 +72,13 @@ function formatCompactDate(value) {
   return `${get('month')}/${get('day')} ${get('hour')}:${get('minute')}`;
 }
 
-function buildAgreementText(item) {
+function buildAgreementText(item, seq) {
+  const displayNo = seq ?? item.seq ?? item.id;
   const lines = [
     '========================================',
     '수원대학교 학생 연서명 제출 내역',
     '========================================',
-    `제출 번호: ${item.id}`,
+    `제출 번호: ${displayNo}`,
     `이름: ${item.name}`,
     `학번: ${item.student_id}`,
     `소속대학: ${item.college}`,
@@ -119,8 +120,8 @@ function buildSummaryCsv(items) {
     '개인정보동의여부'
   ];
 
-  const rows = items.map((item) => [
-    item.id,
+  const rows = items.map((item, idx) => [
+    item.seq ?? idx + 1,
     formatKst(item.created_at),
     formatKst(item.updated_at || item.created_at),
     item.email,
@@ -182,7 +183,7 @@ async function downloadSingleZip(item, buttonEl) {
 
     const zip = new window.JSZip();
     const baseName = `${sanitizeFilename(target.student_id)}_${sanitizeFilename(target.name)}`;
-    zip.file('동의내용.txt', buildAgreementText(target));
+    zip.file('동의내용.txt', buildAgreementText(target, item.seq));
 
     if (target.signedUrl) {
       const fileRes = await fetch(target.signedUrl);
@@ -225,12 +226,17 @@ async function downloadAllZip() {
   showZipProgress('전체 제출 목록과 재학증명서 다운로드 링크를 준비하고 있습니다...');
 
   try {
-    const items = await fetchSignedItems(null);
-    if (!items.length) {
+    const rawItems = await fetchSignedItems(null);
+    if (!rawItems.length) {
       hideZipProgress();
       showAdminAlert('다운로드할 제출 내역이 없습니다.');
       return;
     }
+
+    // 제출 순서대로 1번부터 빈 번호 없이 연번 부여
+    const items = rawItems
+      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || a.id - b.id)
+      .map((item, idx) => ({ ...item, seq: idx + 1 }));
 
     const zip = new window.JSZip();
     zip.file('00_전체목록.csv', buildSummaryCsv(items));
@@ -245,11 +251,11 @@ async function downloadAllZip() {
       while (cursor < total) {
         const idx = cursor++;
         const item = items[idx];
-        const seq = String(idx + 1).padStart(3, '0');
-        const folderName = `${seq}_${sanitizeFilename(item.student_id)}_${sanitizeFilename(item.name)}`;
+        const seqStr = String(item.seq).padStart(3, '0');
+        const folderName = `${seqStr}_${sanitizeFilename(item.student_id)}_${sanitizeFilename(item.name)}`;
         const folder = zip.folder(folderName);
 
-        folder.file('동의내용.txt', buildAgreementText(item));
+        folder.file('동의내용.txt', buildAgreementText(item, item.seq));
 
         if (item.signedUrl) {
           try {
@@ -320,7 +326,7 @@ async function downloadAllZip() {
 // 연서 동의글 상세 팝업
 function openAgreementModal(item) {
   const metaRows = [
-    ['제출 번호', `#${item.id}`],
+    ['제출 번호', `#${item.seq ?? item.id}`],
     ['이름 / 학번', `${item.name} (${item.student_id})`],
     ['소속대학', item.college],
     ['학교 이메일', item.email],
@@ -451,8 +457,9 @@ function renderTable(items) {
   for (const item of items) {
     const tr = document.createElement('tr');
 
+    const displayNo = String(item.seq ?? item.id);
     const cells = [
-      { text: String(item.id), title: String(item.id) },
+      { text: displayNo, title: displayNo },
       { text: formatCompactDate(item.created_at), title: formatKst(item.created_at) },
       { text: item.name, title: item.name },
       { text: item.student_id, title: item.student_id },
@@ -536,7 +543,12 @@ async function loadSubmissions() {
     return;
   }
   const data = await res.json();
-  allItems = data.items || [];
+  // 제출 순서대로 1번부터 빈 번호 없는 연번 부여 후, 테이블은 최신순(큰 번호가 위)으로 표시
+  const orderedAsc = (data.items || [])
+    .slice()
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || a.id - b.id)
+    .map((item, idx) => ({ ...item, seq: idx + 1 }));
+  allItems = orderedAsc.reverse();
   adminEls.totalCount.textContent = String(data.count || 0);
   renderStats(allItems);
   applyFilter(false);

@@ -940,7 +940,9 @@ app.post('/api/admin/certificate-urls', requireAdmin, async (req, res) => {
 
 app.get('/api/admin/export.csv', requireAdmin, async (_req, res) => {
   try {
-    const items = await listAllPetitions();
+    const items = (await listAllPetitions()).sort(
+      (a, b) => new Date(a.created_at) - new Date(b.created_at) || a.id - b.id
+    );
     const headers = [
       '번호',
       '제출일시',
@@ -954,8 +956,8 @@ app.get('/api/admin/export.csv', requireAdmin, async (_req, res) => {
       '개인정보동의여부'
     ];
 
-    const rows = items.map((item) => [
-      item.id,
+    const rows = items.map((item, idx) => [
+      idx + 1,
       new Date(item.created_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }),
       item.email,
       item.name,
