@@ -36,6 +36,7 @@ import {
   createSignedCertificateUrls
 } from './db.js';
 import { sendVerificationEmail } from './mailer.js';
+import { createGoogleLogin, exchangeGoogleCode } from './googleAuth.js';
 
 const ALLOWED_DOMAIN = (process.env.ALLOWED_EMAIL_DOMAIN || 'suwon.ac.kr').toLowerCase().trim();
 // 로그아웃 전까지 같은 브라우저에서 로그인 유지 (365일 + 접속 시 자동 연장)
@@ -46,6 +47,13 @@ const IS_PROD = process.env.NODE_ENV === 'production' || Boolean(process.env.VER
 
 const USER_COOKIE = 'suwon_petition_session';
 const ADMIN_COOKIE = 'suwon_petition_admin';
+const GOOGLE_VERIFIER_COOKIE = 'suwon_petition_google';
+const GOOGLE_COOKIE_OPTIONS = {
+  httpOnly: true,
+  sameSite: 'lax',
+  secure: IS_PROD,
+  path: '/api/auth/google'
+};
 
 const publicDir = path.resolve(process.cwd(), 'public');
 const MAX_CERT_SIZE = 10 * 1024 * 1024; // 10MB
@@ -129,7 +137,7 @@ async function requireUser(req, res, next) {
     const token = req.cookies?.[USER_COOKIE];
     const session = await getSessionByToken(token);
     if (!session) {
-      return res.status(401).json({ error: '이메일 인증 후 이용해 주세요.' });
+      return res.status(401).json({ error: '로그인 후 이용해 주세요.' });
     }
     req.userEmail = session.email;
     next();
@@ -309,6 +317,58 @@ app.get('/api/auth/verify-link', async (req, res) => {
   }
 });
 
+// ==================== 구글 로그인 (Supabase Auth) ====================
+app.get('/api/auth/google', (req, res) => {
+  try {
+    // 쿠키를 심은 주소로 그대로 돌아와야 하므로 현재 접속 주소를 사용
+    // (허용 여부는 Supabase의 Redirect URLs 목록에서 검사)
+    const callbackUrl = `${req.protocol}://${req.get('host')}/api/auth/google/callback`;
+    const { verifier, authorizeUrl } = createGoogleLogin(callbackUrl);
+    res.cookie(GOOGLE_VERIFIER_COOKIE, verifier, {
+      ...GOOGLE_COOKIE_OPTIONS,
+      maxAge: 10 * 60 * 1000
+    });
+    res.set('Cache-Control', 'no-store');
+    return res.redirect(authorizeUrl);
+  } catch (err) {
+    console.error('[google login error]', err);
+    return res.redirect(
+      '/?authError=' + encodeURIComponent('구글 로그인을 시작할 수 없습니다. 이메일 로그인을 이용해 주세요.')
+    );
+  }
+});
+
+app.get('/api/auth/google/callback', async (req, res) => {
+  const fail = (message) => res.redirect('/?authError=' + encodeURIComponent(message));
+  res.set('Cache-Control', 'no-store');
+  res.clearCookie(GOOGLE_VERIFIER_COOKIE, GOOGLE_COOKIE_OPTIONS);
+
+  try {
+    const code = typeof req.query?.code === 'string' ? req.query.code : '';
+    const verifier = req.cookies?.[GOOGLE_VERIFIER_COOKIE];
+    if (req.query?.error) {
+      console.error('[google callback]', req.query.error, req.query.error_description);
+      return fail('구글 로그인이 취소되었거나 완료되지 않았습니다.');
+    }
+    if (!code || !verifier) {
+      return fail('구글 로그인 요청이 만료되었습니다. 다시 시도해 주세요.');
+    }
+
+    const googleEmail = await exchangeGoogleCode(code, verifier);
+    const check = normalizeAndValidateEmail(googleEmail);
+    if (!check.ok) {
+      return fail('구글 계정의 이메일을 확인할 수 없습니다. 이메일 로그인을 이용해 주세요.');
+    }
+
+    const session = await createSession(check.email, SESSION_TTL_HOURS);
+    setSessionCookie(res, session.token, session.expiresAt);
+    return res.redirect('/?verified=google');
+  } catch (err) {
+    console.error('[google callback error]', err);
+    return fail('구글 로그인 처리 중 오류가 발생했습니다. 다시 시도해 주세요.');
+  }
+});
+
 app.get('/api/auth/me', async (req, res) => {
   try {
     const token = req.cookies?.[USER_COOKIE];
@@ -439,7 +499,8 @@ app.post('/api/petition/submit', requireUser, async (req, res) => {
       await removeCertificate(certificatePath);
       if (signaturePath) await removeCertificate(signaturePath);
       return res.status(409).json({
-        error: '이미 연서명에 참여한 학번입니다. (1인 1회만 참여 가능)'
+        error:
+          '이미 연서명에 참여한 학번입니다. 이전에 다른 이메일로 참여하셨다면 로그아웃 후 그 이메일로 로그인해 주세요. (1인 1회만 참여 가능)'
       });
     }
     if (!college || college.length > 80) {
@@ -720,6 +781,11 @@ app.put('/api/petition/me', requireUser, async (req, res) => {
   } catch (err) {
     if (newCertPath) await removeCertificate(newCertPath);
     if (newSigPath) await removeCertificate(newSigPath);
+    if (err?.pgCode === '23505') {
+      return res.status(409).json({
+        error: '이미 다른 계정으로 등록된 학번입니다. 본인의 학번을 정확히 입력해 주세요.'
+      });
+    }
     handleServerError(res, err, '연서명 수정 중 오류가 발생했습니다.');
   }
 });

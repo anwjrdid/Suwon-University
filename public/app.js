@@ -29,6 +29,7 @@ const els = {
 
   authSection: document.getElementById('authSection'),
   requestCodeForm: document.getElementById('requestCodeForm'),
+  googleLoginBtn: document.getElementById('googleLoginBtn'),
   schoolEmail: document.getElementById('schoolEmail'),
   sendCodeBtn: document.getElementById('sendCodeBtn'),
   devMailBox: document.getElementById('devMailBox'),
@@ -317,6 +318,9 @@ async function loadInitialData() {
   } else if (verified === '1') {
     showAlert('이메일 인증이 완료되었습니다. 연서명에 참여해 주세요.', 'success');
     window.history.replaceState({}, '', '/');
+  } else if (verified === 'google') {
+    showAlert('구글 로그인이 완료되었습니다.', 'success');
+    window.history.replaceState({}, '', '/');
   }
 
   const [configRes, meRes] = await Promise.all([
@@ -512,9 +516,25 @@ els.logoutBtn.addEventListener('click', async () => {
   applyAuthData(await meRes.json());
 });
 
+// 구글은 앱 내장 브라우저에서의 로그인을 차단하므로 외부 브라우저로 안내
+els.googleLoginBtn.addEventListener('click', (e) => {
+  const ua = navigator.userAgent;
+  if (/KAKAOTALK/i.test(ua)) {
+    e.preventDefault();
+    window.location.href =
+      'kakaotalk://web/openExternal?url=' + encodeURIComponent(window.location.origin + '/');
+  } else if (/everytime|Instagram|FBAN|FBAV|NAVER\(inapp|\bLine\/|; wv\)/i.test(ua)) {
+    e.preventDefault();
+    showAlert(
+      '앱 안의 브라우저에서는 구글 로그인을 할 수 없습니다. Chrome이나 Safari에서 열거나 이메일 로그인을 이용해 주세요.',
+      'error'
+    );
+  }
+});
+
 els.goToAuthBtn.addEventListener('click', () => {
   els.authSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  els.schoolEmail.focus();
+  els.googleLoginBtn.focus({ preventScroll: true });
 });
 
 els.editSubmissionBtn.addEventListener('click', () => {
@@ -760,7 +780,7 @@ els.petitionForm.addEventListener('submit', async (e) => {
   hideAlert();
 
   if (!state.authenticated) {
-    showAlert('먼저 이메일 인증 로그인을 완료해 주세요.', 'error');
+    showAlert('먼저 로그인을 완료해 주세요.', 'error');
     els.authSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }

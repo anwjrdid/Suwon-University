@@ -48,6 +48,19 @@
 
 ---
 
+## 구글 로그인 설정
+
+이메일 로그인과 함께 구글 로그인을 지원합니다. 추가 환경변수는 없습니다.
+
+1. Google Cloud OAuth 클라이언트의 리디렉션 URI: `https://<프로젝트ID>.supabase.co/auth/v1/callback`
+2. Supabase **Authentication → Providers → Google**: 활성화 후 Client ID와 Secret 입력
+3. Supabase **Authentication → URL Configuration → Redirect URLs**: `<사이트 주소>/api/auth/google/callback` (로컬은 `http://localhost:3000/api/auth/google/callback`)
+4. 기존 운영 DB에는 `supabase/add_student_id_unique.sql`을 단계별로 실행
+
+구글 로그인 사용자는 Supabase **Authentication → Users**에도 저장되므로, 개인정보 파기 시 함께 삭제해야 합니다.
+
+---
+
 ## 4. 연서명 문구·목록 커스터마이징
 
 연서명 제목, 취지문, 동의 조항, 목표 인원, 단과대학 목록, 개인정보 수집·이용 안내 문구는 `config/petition.js`에서 수정할 수 있습니다.

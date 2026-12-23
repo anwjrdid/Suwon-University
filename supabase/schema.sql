@@ -63,6 +63,11 @@ CREATE TABLE IF NOT EXISTS public.petitions (
 CREATE INDEX IF NOT EXISTS idx_petitions_created_at
   ON public.petitions (created_at DESC);
 
+-- 학번당 1회 제출 (대소문자 구분 없음)
+-- 기존 운영 DB에는 add_student_id_unique.sql 로 중복을 먼저 확인한 뒤 적용하세요.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_petitions_student_id_unique
+  ON public.petitions (lower(student_id));
+
 -- 5. RLS (Row Level Security) 활성화
 -- 별도의 anon/authenticated 정책을 두지 않아 클라이언트 직접 접근을 차단하고,
 -- Vercel 서버(service_role 키)를 통해서만 안전하게 읽고 쓸 수 있도록 합니다.
