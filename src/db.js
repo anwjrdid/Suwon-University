@@ -326,6 +326,9 @@ function normalizeCollegeForRanking(rawCollege) {
   if (compact.includes('지능형sw') || compact.includes('지능형소프트웨어')) {
     return 'ICT융합대학';
   }
+  if (compact.includes('융합문화예술')) {
+    return '문화예술융합대학';
+  }
   return name;
 }
 
