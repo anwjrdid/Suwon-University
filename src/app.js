@@ -821,6 +821,11 @@ app.get('/icecream', (_req, res) => {
   res.sendFile(path.join(publicDir, 'icecream.html'));
 });
 
+// 총학생회 확인용 페이지 (관리자와 같은 비밀번호·API 사용)
+app.get('/youngone', (_req, res) => {
+  res.sendFile(path.join(publicDir, 'youngone.html'));
+});
+
 app.get('/api/admin/me', async (req, res) => {
   try {
     const session = await getAdminSessionByToken(req.cookies?.[ADMIN_COOKIE]);

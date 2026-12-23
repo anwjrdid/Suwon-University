@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>총학생회 확인 페이지 · 수원대학교 학생 연서명</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/youngone.css" />
+  </head>
+  <body>
+    <div id="screenRoot">
+      <header class="hero" style="padding-bottom: 48px;">
+        <div class="hero-inner" style="max-width: 1100px;">
+          <div class="hero-top">
+            <span class="univ-badge">총학생회 · 연서명부 확인</span>
+            <a class="admin-link" href="/">← 연서명 페이지로 돌아가기</a>
+          </div>
+          <h1>학생총회 소집 요구 연서명부</h1>
+          <p class="hero-subtitle" style="margin-bottom: 0;">
+            명부, 자필 서명, 재학증명서를 확인하고 연서명부를 PDF로 내보낼 수 있습니다.
+          </p>
+        </div>
+      </header>
+
+      <main class="container" style="max-width: 1100px;">
+        <div id="rosterAlert" class="alert hidden" role="alert"></div>
+
+        <section id="loginCard" class="card" style="max-width: 460px; margin: 0 auto;">
+          <h2 class="card-title">로그인</h2>
+          <p class="card-desc">전달받은 비밀번호를 입력해 주세요.</p>
+          <form id="loginForm">
+            <div class="form-group">
+              <label class="field-label" for="passwordInput">비밀번호</label>
+              <input type="password" id="passwordInput" required autocomplete="current-password" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">로그인</button>
+          </form>
+        </section>
+
+        <section id="dashboard" class="card hidden">
+          <div class="admin-toolbar">
+            <h2 class="card-title" style="margin-bottom: 0;">
+              총 연서 인원: <span id="totalCount" style="color: var(--blue);">0</span>명
+            </h2>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" id="refreshBtn" class="btn btn-outline btn-sm">새로고침</button>
+              <button type="button" id="logoutBtn" class="btn btn-secondary btn-sm">로그아웃</button>
+            </div>
+          </div>
+
+          <div id="collegeStats" class="college-stats"></div>
+
+          <fieldset class="export-box">
+            <legend>PDF 내보내기</legend>
+            <label class="export-option">
+              <input type="radio" name="exportMode" value="masked" checked />
+              <span>이름·학번 일부 가림 <small>(예: 김○○, 20****12)</small></span>
+            </label>
+            <label class="export-option">
+              <input type="radio" name="exportMode" value="full" />
+              <span>실명·전체 학번 표시 <small>(참여자의 제공 동의를 확인한 뒤 사용해 주세요)</small></span>
+            </label>
+            <button type="button" id="exportPdfBtn" class="btn btn-primary">PDF로 내보내기</button>
+            <div class="field-hint">인쇄 창이 열리면 대상(프린터)에서 <strong>PDF로 저장</strong>을 선택해 주세요.</div>
+          </fieldset>
+
+          <input type="text" id="searchInput" aria-label="명부 검색" placeholder="이름, 학번, 소속대학 검색" />
+          <div class="table-wrap" style="margin-top: 12px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>연번</th>
+                  <th>이름</th>
+                  <th>학번</th>
+                  <th>소속대학</th>
+                  <th>제출일시</th>
+                  <th>자필 서명</th>
+                  <th>재학증명서</th>
+                </tr>
+              </thead>
+              <tbody id="rosterTbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- PDF(인쇄) 전용 명부 -->
+    <article id="printRoster" class="print-roster">
+      <h1>[붙임1] 학생총회 소집 요구 연서명부</h1>
+      <p id="printMeta" class="print-meta"></p>
+      <table class="print-summary">
+        <thead><tr><th>소속대학</th><th>인원</th></tr></thead>
+        <tbody id="printCollegeTbody"></tbody>
+      </table>
+      <table class="print-list">
+        <thead>
+          <tr><th>연번</th><th>이름</th><th>학번</th><th>소속대학</th><th>제출일시</th><th>연서 동의</th></tr>
+        </thead>
+        <tbody id="printTbody"></tbody>
+      </table>
+    </article>
+
+    <script src="/youngone.js"></script>
+  </body>
+</html>

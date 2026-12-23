@@ -1,0 +1,96 @@
+.export-box {
+  margin: 18px 0;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.export-box legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+.export-option {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+
+.export-option input {
+  width: auto;
+}
+
+.export-option small {
+  color: var(--text-light);
+}
+
+.print-roster {
+  display: none;
+}
+
+@page {
+  size: A4;
+  margin: 16mm 14mm;
+
+  @bottom-center {
+    content: counter(page) ' / ' counter(pages);
+    font-size: 9pt;
+  }
+}
+
+@media print {
+  body.printing-roster {
+    background: #fff;
+  }
+
+  body.printing-roster #screenRoot {
+    display: none;
+  }
+
+  body.printing-roster .print-roster {
+    display: block;
+    color: #000;
+    font-size: 10pt;
+  }
+
+  .print-roster h1 {
+    margin: 0 0 6mm;
+    font-size: 17pt;
+    text-align: center;
+  }
+
+  .print-meta {
+    margin: 0 0 4mm;
+    text-align: right;
+  }
+
+  .print-roster table {
+    width: 99.5%;
+    margin-bottom: 7mm;
+    border-collapse: collapse;
+  }
+
+  .print-roster th,
+  .print-roster td {
+    padding: 1.6mm 2mm;
+    border: 0.3mm solid #444;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .print-roster th {
+    background: #eee;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .print-roster thead {
+    display: table-header-group;
+  }
+
+  .print-roster tr {
+    break-inside: avoid;
+  }
+}
