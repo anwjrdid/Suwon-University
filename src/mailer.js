@@ -6,7 +6,7 @@ function readSmtpConfigs() {
   const basePort = Number(process.env.SMTP_PORT || 587);
   const baseSecure = String(process.env.SMTP_SECURE || 'false').toLowerCase() === 'true';
 
-  const prefixes = ['SMTP', 'SMTP2', 'SMTP3'];
+  const prefixes = ['SMTP', 'SMTP2', 'SMTP3', 'SMTP4', 'SMTP5'];
   for (const prefix of prefixes) {
     const user = process.env[`${prefix}_USER`]?.trim();
     const pass = process.env[`${prefix}_PASS`]?.trim();
