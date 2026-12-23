@@ -323,11 +323,18 @@ function normalizeCollegeForRanking(rawCollege) {
   const name = String(rawCollege || '').trim();
   if (!name) return '기타';
   const compact = name.replace(/\s+/g, '').toLowerCase();
-  if (compact.includes('지능형sw') || compact.includes('지능형소프트웨어')) {
-    return 'ICT융합대학';
+  if (
+    compact.includes('지능형sw') ||
+    compact.includes('지능형소프트웨어') ||
+    compact.includes('ict융합')
+  ) {
+    return '지능형SW융합대학';
   }
   if (compact.includes('융합문화예술')) {
     return '문화예술융합대학';
+  }
+  if (compact.includes('라이프케어사이언스')) {
+    return '라이프케어사이언스대학';
   }
   return name;
 }
