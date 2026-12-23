@@ -38,6 +38,15 @@ function readSmtpConfigs() {
   return configs;
 }
 
+// 실패한 계정을 잠시 건너뛰기 위한 기록 (서버 인스턴스 메모리에만 유지)
+const skipUntil = new Map();
+const LIMIT_SKIP_MS = 60 * 60 * 1000;
+const ERROR_SKIP_MS = 5 * 60 * 1000;
+
+function isDailyLimitError(err) {
+  return /5\.4\.5|sending limit/i.test(`${err?.response || ''} ${err?.message || ''}`);
+}
+
 export async function sendVerificationEmail({ to, code, verifyUrl, ttlMinutes }) {
   const mailMode = (process.env.MAIL_MODE || 'dev').toLowerCase();
   const smtpConfigs = mailMode === 'smtp' ? readSmtpConfigs() : [];
@@ -85,19 +94,29 @@ export async function sendVerificationEmail({ to, code, verifyUrl, ttlMinutes })
   if (smtpConfigs.length > 0) {
     // 다중 SMTP가 설정된 경우 부하 분산(랜덤 시작) + 실패 시 다음 계정으로 자동 Failover
     const startIdx = Math.floor(Math.random() * smtpConfigs.length);
-    const ordered = [
+    const rotated = [
       ...smtpConfigs.slice(startIdx),
       ...smtpConfigs.slice(0, startIdx)
+    ];
+    // 최근 실패한 계정은 맨 뒤로 보내 다른 계정이 모두 실패했을 때만 시도
+    const isSkipped = (cfg) => (skipUntil.get(cfg.label) || 0) > Date.now();
+    const ordered = [
+      ...rotated.filter((cfg) => !isSkipped(cfg)),
+      ...rotated.filter(isSkipped)
     ];
 
     let lastErr = null;
     for (const cfg of ordered) {
+      const startedAt = Date.now();
       try {
         const transporter = nodemailer.createTransport({
           host: cfg.host,
           port: cfg.port,
           secure: cfg.secure,
-          auth: { user: cfg.user, pass: cfg.pass }
+          auth: { user: cfg.user, pass: cfg.pass },
+          connectionTimeout: 8000,
+          greetingTimeout: 8000,
+          socketTimeout: 15000
         });
         await transporter.sendMail({
           from: cfg.from,
@@ -106,9 +125,12 @@ export async function sendVerificationEmail({ to, code, verifyUrl, ttlMinutes })
           text,
           html
         });
+        skipUntil.delete(cfg.label);
+        console.log(`[mailer sent] ${cfg.label} ${Date.now() - startedAt}ms`);
         return { delivered: true, devMode: false, provider: cfg.label };
       } catch (err) {
         lastErr = err;
+        skipUntil.set(cfg.label, Date.now() + (isDailyLimitError(err) ? LIMIT_SKIP_MS : ERROR_SKIP_MS));
         console.error(`[mailer failover] ${cfg.label} (${cfg.host}) failed:`, err?.message || err);
       }
     }

@@ -9,7 +9,8 @@ import { PETITION_CONFIG } from '../config/petition.js';
 import {
   sha256,
   createEmailVerification,
-  getLatestVerificationCreatedAt,
+  deleteEmailVerification,
+  getRecentVerificationTimes,
   verifyOtpCode,
   verifyMagicToken,
   createSession,
@@ -41,7 +42,9 @@ import { createGoogleLogin, exchangeGoogleCode } from './googleAuth.js';
 const ALLOWED_DOMAIN = (process.env.ALLOWED_EMAIL_DOMAIN || 'suwon.ac.kr').toLowerCase().trim();
 // 로그아웃 전까지 같은 브라우저에서 로그인 유지 (365일 + 접속 시 자동 연장)
 const SESSION_TTL_HOURS = 24 * 365;
-const OTP_TTL_MINUTES = Number(process.env.OTP_TTL_MINUTES || 10);
+const OTP_TTL_MINUTES = Number(process.env.OTP_TTL_MINUTES || 30);
+const RESEND_COOLDOWN_MS = 2 * 60 * 1000;
+const MAX_SENDS_PER_HOUR = 5;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'suwon-admin-2026';
 const IS_PROD = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
 
@@ -216,30 +219,45 @@ app.post('/api/auth/request-code', async (req, res) => {
     }
 
     const email = check.email;
-    const latestCreatedAt = await getLatestVerificationCreatedAt(email);
-    const cooldownMs = 30 * 1000;
-    if (latestCreatedAt && Date.now() - latestCreatedAt < cooldownMs) {
-      const waitSec = Math.ceil((cooldownMs - (Date.now() - latestCreatedAt)) / 1000);
+    const recent = await getRecentVerificationTimes(email, MAX_SENDS_PER_HOUR);
+    const nextAllowedAt = Math.max(
+      recent.length ? recent[0] + RESEND_COOLDOWN_MS : 0,
+      recent.length >= MAX_SENDS_PER_HOUR ? recent.at(-1) + 60 * 60 * 1000 : 0
+    );
+    const waitSec = Math.ceil((nextAllowedAt - Date.now()) / 1000);
+    if (waitSec > 0) {
+      const waitText = waitSec > 60 ? `${Math.ceil(waitSec / 60)}분` : `${waitSec}초`;
       return res.status(429).json({
-        error: `잠시 후 다시 요청해 주세요. (${waitSec}초 후 재발송 가능)`
+        error: `이미 인증 메일을 보냈습니다. 먼저 받은 메일의 코드도 사용할 수 있으니 메일함과 스팸함을 확인해 주세요. (${waitText} 후 재발송 가능)`,
+        retryAfterSec: waitSec
       });
     }
 
-    const { code, token, expiresAt } = await createEmailVerification(email, OTP_TTL_MINUTES);
+    const { id, code, token, expiresAt } = await createEmailVerification(email, OTP_TTL_MINUTES);
     const verifyUrl = `${getBaseUrl(req)}/api/auth/verify-link?token=${encodeURIComponent(token)}`;
 
-    const mailResult = await sendVerificationEmail({
-      to: email,
-      code,
-      verifyUrl,
-      ttlMinutes: OTP_TTL_MINUTES
-    });
+    let mailResult;
+    try {
+      mailResult = await sendVerificationEmail({
+        to: email,
+        code,
+        verifyUrl,
+        ttlMinutes: OTP_TTL_MINUTES
+      });
+    } catch (err) {
+      console.error('[mail send error]', err);
+      await deleteEmailVerification(id);
+      return res.status(503).json({
+        error: '지금은 인증 메일을 보낼 수 없습니다. 구글 로그인을 이용하거나 잠시 후 다시 시도해 주세요.'
+      });
+    }
 
     res.json({
       ok: true,
       email,
       expiresAt,
       ttlMinutes: OTP_TTL_MINUTES,
+      retryAfterSec: RESEND_COOLDOWN_MS / 1000,
       message: `${email}로 1회용 인증 메시지를 발송했습니다. 메일함을 확인해 주세요.`,
       ...(mailResult.devMode
         ? {

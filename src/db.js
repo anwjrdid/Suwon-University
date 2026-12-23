@@ -22,96 +22,100 @@ function throwIfError(error, context) {
   }
 }
 
-export async function createEmailVerification(email, ttlMinutes = 10) {
+export async function createEmailVerification(email, ttlMinutes = 30) {
   const supabase = getSupabase();
-  const nowIso = new Date().toISOString();
   const expiresAtMs = Date.now() + ttlMinutes * 60 * 1000;
   const expiresAtIso = new Date(expiresAtMs).toISOString();
   const code = generateOtpCode();
   const token = generateToken(32);
 
-  // 기존 미사용 인증 요청 무효화
-  const { error: invalidateErr } = await supabase
+  // 메일이 늦게 도착할 수 있으므로 이전 코드는 무효화하지 않고 만료 시각까지 유효하게 둠
+  const { data, error: insertErr } = await supabase
     .from('email_verifications')
-    .update({ used_at: nowIso })
-    .eq('email', email)
-    .is('used_at', null);
-  throwIfError(invalidateErr, '기존 인증 무효화 실패');
-
-  const { error: insertErr } = await supabase.from('email_verifications').insert({
-    email,
-    code_hash: sha256(code),
-    token_hash: sha256(token),
-    expires_at: expiresAtIso
-  });
+    .insert({
+      email,
+      code_hash: sha256(code),
+      token_hash: sha256(token),
+      expires_at: expiresAtIso
+    })
+    .select('id')
+    .single();
   throwIfError(insertErr, '인증 요청 저장 실패');
 
-  return { code, token, expiresAt: expiresAtMs };
+  return { id: data.id, code, token, expiresAt: expiresAtMs };
 }
 
-export async function getLatestVerificationCreatedAt(email) {
+// 발송에 실패한 요청은 재발송 제한에 포함되지 않도록 삭제
+export async function deleteEmailVerification(id) {
+  const supabase = getSupabase();
+  const { error } = await supabase.from('email_verifications').delete().eq('id', id);
+  throwIfError(error, '인증 요청 삭제 실패');
+}
+
+// 로그인에 성공하면 같은 이메일의 남은 코드·링크를 모두 무효화
+async function invalidateVerifications(email, usedAtIso) {
+  const supabase = getSupabase();
+  const { error } = await supabase
+    .from('email_verifications')
+    .update({ used_at: usedAtIso })
+    .eq('email', email)
+    .is('used_at', null);
+  throwIfError(error, '기존 인증 무효화 실패');
+}
+
+// 최근 1시간 동안의 발송 요청 시각 (최신순)
+export async function getRecentVerificationTimes(email, limit) {
   const supabase = getSupabase();
   const { data, error } = await supabase
     .from('email_verifications')
     .select('created_at')
     .eq('email', email)
+    .gte('created_at', new Date(Date.now() - 60 * 60 * 1000).toISOString())
     .order('id', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .limit(limit);
 
   throwIfError(error, '최근 인증 조회 실패');
-  return data ? new Date(data.created_at).getTime() : null;
+  return (data || []).map((row) => new Date(row.created_at).getTime());
 }
 
 export async function verifyOtpCode(email, code) {
   const supabase = getSupabase();
-  const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
+  const nowIso = new Date().toISOString();
 
-  const { data: record, error } = await supabase
+  const { data: records, error } = await supabase
     .from('email_verifications')
-    .select('id, code_hash, expires_at, attempts')
+    .select('id, code_hash, attempts')
     .eq('email', email)
     .is('used_at', null)
+    .gt('expires_at', nowIso)
     .order('id', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .limit(5);
 
   throwIfError(error, '인증코드 조회 실패');
 
-  if (!record) {
-    return { ok: false, reason: '유효한 인증 요청이 없습니다. 인증 메일을 다시 요청해 주세요.' };
+  if (!records?.length) {
+    return { ok: false, reason: '인증코드가 만료되었거나 없습니다. 인증 메일을 다시 요청해 주세요.' };
   }
 
-  if (new Date(record.expires_at).getTime() < nowMs) {
-    await supabase
-      .from('email_verifications')
-      .update({ used_at: nowIso })
-      .eq('id', record.id);
-    return { ok: false, reason: '인증코드가 만료되었습니다. 새 인증 메일을 요청해 주세요.' };
-  }
-
-  if (record.attempts >= 5) {
-    await supabase
-      .from('email_verifications')
-      .update({ used_at: nowIso })
-      .eq('id', record.id);
+  // 시도 횟수는 가장 최근 요청에 누적하고, 초과하면 남은 코드를 모두 무효화
+  const latest = records[0];
+  if (latest.attempts >= 5) {
+    await invalidateVerifications(email, nowIso);
     return { ok: false, reason: '인증 시도 횟수를 초과했습니다. 새 인증 메일을 요청해 주세요.' };
   }
 
-  const inputHash = sha256(String(code).trim());
-  const expectedBuf = Buffer.from(record.code_hash, 'hex');
-  const inputBuf = Buffer.from(inputHash, 'hex');
-  const isMatch =
-    expectedBuf.length === inputBuf.length &&
-    crypto.timingSafeEqual(expectedBuf, inputBuf);
+  const inputBuf = Buffer.from(sha256(String(code).trim()), 'hex');
+  const matched = records.find((record) => {
+    const expectedBuf = Buffer.from(record.code_hash, 'hex');
+    return expectedBuf.length === inputBuf.length && crypto.timingSafeEqual(expectedBuf, inputBuf);
+  });
 
-  if (!isMatch) {
-    const nextAttempts = record.attempts + 1;
+  if (!matched) {
+    const nextAttempts = latest.attempts + 1;
     await supabase
       .from('email_verifications')
       .update({ attempts: nextAttempts })
-      .eq('id', record.id);
+      .eq('id', latest.id);
     const remaining = Math.max(0, 5 - nextAttempts);
     return {
       ok: false,
@@ -126,7 +130,7 @@ export async function verifyOtpCode(email, code) {
   const { data: updated, error: useErr } = await supabase
     .from('email_verifications')
     .update({ used_at: nowIso })
-    .eq('id', record.id)
+    .eq('id', matched.id)
     .is('used_at', null)
     .select('id');
 
@@ -135,6 +139,7 @@ export async function verifyOtpCode(email, code) {
     return { ok: false, reason: '이미 사용된 인증코드입니다.' };
   }
 
+  await invalidateVerifications(email, nowIso);
   return { ok: true, email };
 }
 
@@ -176,6 +181,8 @@ export async function verifyMagicToken(token) {
   if (!updated || updated.length === 0) {
     return { ok: false, reason: '이미 사용된 인증 링크입니다.' };
   }
+
+  await invalidateVerifications(record.email, nowIso);
 
   return { ok: true, email: record.email };
 }
