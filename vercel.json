@@ -8,6 +8,10 @@
     {
       "source": "/icecream",
       "destination": "/icecream.html"
+    },
+    {
+      "source": "/youngone",
+      "destination": "/youngone.html"
     }
   ]
 }
