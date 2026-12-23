@@ -8,6 +8,8 @@ const state = {
   pendingEmail: '',
   otpExpiresAt: null,
   timerId: null,
+  resendTimerId: null,
+  gmailHintEmail: '',
   selectedFile: null,
   selectedSignatureFile: null,
   signaturePreviewUrl: null,
@@ -384,10 +386,29 @@ async function loadInitialData() {
   applyAuthData(meData);
 }
 
+// 재발송 가능 시각까지 "다시 보내기" 버튼에 남은 시간을 표시
+function startResendCountdown(seconds) {
+  clearInterval(state.resendTimerId);
+  const availableAt = Date.now() + seconds * 1000;
+  const tick = () => {
+    const left = Math.ceil((availableAt - Date.now()) / 1000);
+    els.resendBtn.disabled = left > 0;
+    if (left > 0) {
+      els.resendBtn.textContent = `다시 보내기 (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})`;
+    } else {
+      els.resendBtn.textContent = '다시 보내기';
+      clearInterval(state.resendTimerId);
+    }
+  };
+  tick();
+  state.resendTimerId = setInterval(tick, 1000);
+}
+
 async function requestVerificationCode(email) {
   hideAlert();
   els.sendCodeBtn.disabled = true;
   els.resendBtn.disabled = true;
+  let retryAfterSec = 0;
   els.sendCodeBtn.textContent = '발송 중...';
 
   try {
@@ -397,8 +418,14 @@ async function requestVerificationCode(email) {
       body: JSON.stringify({ email })
     });
     const data = await res.json();
+    retryAfterSec = data.retryAfterSec || 0;
 
     if (!res.ok) {
+      // 이미 보낸 메일의 코드를 입력할 수 있도록 입력란을 열어 둠
+      if (res.status === 429) {
+        state.pendingEmail = email;
+        els.verifyCodeForm.classList.remove('hidden');
+      }
       showAlert(data.error || '인증 메일 발송에 실패했습니다.', 'error');
       return;
     }
@@ -436,7 +463,7 @@ async function requestVerificationCode(email) {
     showAlert('서버와 통신할 수 없습니다. 잠시 후 다시 시도해 주세요.', 'error');
   } finally {
     els.sendCodeBtn.disabled = false;
-    els.resendBtn.disabled = false;
+    startResendCountdown(retryAfterSec);
     els.sendCodeBtn.textContent = '인증 메시지 발송';
   }
 }
@@ -448,6 +475,15 @@ els.requestCodeForm.addEventListener('submit', async (e) => {
   if (!emailRegex.test(email)) {
     showAlert('올바른 이메일 주소를 입력해 주세요.', 'error');
     els.schoolEmail.focus();
+    return;
+  }
+  // Gmail 주소는 메일을 기다릴 필요가 없는 구글 로그인을 먼저 안내 (한 번 더 누르면 메일 발송)
+  if (email.endsWith('@gmail.com') && state.gmailHintEmail !== email) {
+    state.gmailHintEmail = email;
+    showAlert(
+      'Gmail은 위의 "Google 계정으로 로그인"을 누르면 메일을 기다리지 않고 바로 로그인됩니다. 메일로 받으시려면 "인증 메시지 발송"을 한 번 더 눌러 주세요.',
+      'info'
+    );
     return;
   }
   await requestVerificationCode(email);
