@@ -1,6 +1,6 @@
 export const PETITION_CONFIG = {
   title: '조희대 대법원장 탄핵 소추 규탄\n수원대학교 학생 연서명',
-  subtitle: '수원대학교 재학생 이메일 인증 및 재학증명서 확인 후 참여할 수 있는 연서명 페이지입니다.',
+  subtitle: '수원대학교 재학생이라면 누구나 이메일(학교·일반 메일) 인증 및 재학증명서 확인 후 참여할 수 있는 연서명 페이지입니다.',
   organization: '수원대학교 재학생 개인 진행',
   targetCount: 600,
   summary:

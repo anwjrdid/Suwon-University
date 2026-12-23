@@ -311,7 +311,7 @@ async function loadInitialData() {
     showAlert(authError, 'error');
     window.history.replaceState({}, '', '/');
   } else if (verified === '1') {
-    showAlert('학교 이메일 인증이 완료되었습니다. 연서명에 참여해 주세요.', 'success');
+    showAlert('이메일 인증이 완료되었습니다. 연서명에 참여해 주세요.', 'success');
     window.history.replaceState({}, '', '/');
   }
 
@@ -482,7 +482,7 @@ els.verifyCodeForm.addEventListener('submit', async (e) => {
 
     if (state.timerId) clearInterval(state.timerId);
     els.devMailBox.classList.add('hidden');
-    showAlert('학교 이메일 인증이 완료되었습니다.', 'success');
+    showAlert('이메일 인증이 완료되었습니다.', 'success');
     applyAuthData({
       authenticated: true,
       email: data.email,

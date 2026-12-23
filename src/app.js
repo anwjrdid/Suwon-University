@@ -129,7 +129,7 @@ async function requireUser(req, res, next) {
     const token = req.cookies?.[USER_COOKIE];
     const session = await getSessionByToken(token);
     if (!session) {
-      return res.status(401).json({ error: '학교 이메일 인증 후 이용해 주세요.' });
+      return res.status(401).json({ error: '이메일 인증 후 이용해 주세요.' });
     }
     req.userEmail = session.email;
     next();
@@ -414,7 +414,7 @@ app.post('/api/petition/submit', requireUser, async (req, res) => {
       await removeCertificate(certificatePath);
       if (signaturePath) await removeCertificate(signaturePath);
       return res.status(409).json({
-        error: '이미 연서명을 제출하셨습니다. (학교 이메일당 1회만 참여 가능)'
+        error: '이미 연서명을 제출하셨습니다. (이메일 및 학번당 1회만 참여 가능)'
       });
     }
 
@@ -545,7 +545,7 @@ app.post('/api/petition/submit', requireUser, async (req, res) => {
       await removeCertificate(certificatePath);
       if (signaturePath) await removeCertificate(signaturePath);
       return res.status(409).json({
-        error: '이미 연서명을 제출하셨습니다. (학교 이메일당 1회만 참여 가능)'
+        error: '이미 연서명을 제출하셨습니다. (이메일 및 학번당 1회만 참여 가능)'
       });
     }
     handleServerError(res, err, '연서명 저장 중 오류가 발생했습니다.');
