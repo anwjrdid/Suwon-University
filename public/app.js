@@ -94,7 +94,11 @@ const els = {
   openRankingBtn: document.getElementById('openRankingBtn'),
   rankingModal: document.getElementById('rankingModal'),
   closeRankingBtn: document.getElementById('closeRankingBtn'),
-  rankingContent: document.getElementById('rankingContent')
+  rankingContent: document.getElementById('rankingContent'),
+  statementBanner: document.getElementById('statementBanner'),
+  openStatementBtn: document.getElementById('openStatementBtn'),
+  statementModal: document.getElementById('statementModal'),
+  closeStatementBtn: document.getElementById('closeStatementBtn')
 };
 
 function showAlert(message, type = 'error') {
@@ -950,10 +954,38 @@ els.rankingModal?.addEventListener('click', (e) => {
   if (e.target === els.rankingModal) closeRankingModal();
 });
 
+// 제42대 중앙운영위원회 입장문 모달 열기/닫기
+function openStatementModal() {
+  els.statementModal.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeStatementModal() {
+  els.statementModal.classList.add('hidden');
+  document.body.style.overflow = '';
+}
+
+els.statementBanner?.addEventListener('click', openStatementModal);
+els.statementBanner?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    openStatementModal();
+  }
+});
+els.openStatementBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openStatementModal();
+});
+els.closeStatementBtn?.addEventListener('click', closeStatementModal);
+els.statementModal?.addEventListener('click', (e) => {
+  if (e.target === els.statementModal) closeStatementModal();
+});
+
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!els.guideModal.classList.contains('hidden')) closeGuideModal();
     if (!els.rankingModal.classList.contains('hidden')) closeRankingModal();
+    if (!els.statementModal.classList.contains('hidden')) closeStatementModal();
   }
 });
 

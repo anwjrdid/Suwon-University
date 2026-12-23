@@ -54,6 +54,19 @@
       <!-- 전역 메시지 영역 -->
       <div id="globalAlert" class="alert hidden" role="alert"></div>
 
+      <!-- 제42대 중앙운영위원회 입장문 공지 배너 -->
+      <div id="statementBanner" class="statement-banner" role="button" tabindex="0">
+        <div class="statement-banner-text">
+          <div class="statement-banner-title">📢 수원대학교 제42대 중앙운영위원회 입장문</div>
+          <div class="statement-banner-sub">
+            "총학생회 회칙 제19조 제4항에 따라, 학우 600명의 연서로 우리의 학생총회를 열어주십시오."
+          </div>
+        </div>
+        <button type="button" id="openStatementBtn" class="btn btn-primary btn-sm">
+          입장문 보기
+        </button>
+      </div>
+
       <!-- 로그인 상태 바 (인증 완료 시 표시) -->
       <div id="sessionBar" class="session-bar hidden">
         <div class="session-info">
@@ -414,6 +427,21 @@
           </div>
           <div class="ranking-note">
             ※ 실시간 참여 현황 기준 · 지능형SW융합대학은 ICT융합대학에 합산 집계됩니다.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 제42대 중앙운영위원회 입장문 팝업 -->
+    <div id="statementModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="statementModalTitle">
+      <div class="modal-dialog" style="max-width: 680px;">
+        <div class="modal-header">
+          <h2 id="statementModalTitle" class="modal-title">수원대학교 제42대 중앙운영위원회 입장문</h2>
+          <button type="button" id="closeStatementBtn" class="modal-close" aria-label="닫기">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="guide-images">
+            <img src="/guide/statement.jpg" alt="수원대학교 제42대 중앙운영위원회 입장문 전문" />
           </div>
         </div>
       </div>
