@@ -61,10 +61,10 @@ export async function sendVerificationEmail({ to, code, verifyUrl, ttlMinutes })
         SUWON UNIVERSITY PETITION
       </div>
       <h2 style="margin: 0 0 12px; font-size: 20px; color: #0f172a;">
-        학교 이메일 1회용 인증 안내
+        이메일 1회용 인증 안내
       </h2>
       <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #334155;">
-        수원대학교(<strong>@suwon.ac.kr</strong>) 연서명 사이트 접속을 위해 아래 1회용 인증코드를 입력하거나 버튼을 클릭해 주세요.
+        수원대학교 학생 연서명 사이트 접속을 위해 아래 1회용 인증코드를 입력하거나 버튼을 클릭해 주세요.
       </p>
       <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 18px; text-align: center; margin-bottom: 20px;">
         <div style="font-size: 12px; color: #64748b; margin-bottom: 6px;">1회용 인증코드 (6자리)</div>

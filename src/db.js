@@ -299,6 +299,55 @@ export async function getPetitionByEmail(email) {
   return data || null;
 }
 
+export async function getPetitionByStudentId(studentId) {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('petitions')
+    .select('id, email, student_id')
+    .ilike('student_id', String(studentId || '').trim())
+    .limit(1)
+    .maybeSingle();
+
+  throwIfError(error, '학번 중복 조회 실패');
+  return data || null;
+}
+
+function normalizeCollegeForRanking(rawCollege) {
+  const name = String(rawCollege || '').trim();
+  if (!name) return '기타';
+  const compact = name.replace(/\s+/g, '').toLowerCase();
+  if (compact.includes('지능형sw') || compact.includes('지능형소프트웨어')) {
+    return 'ICT융합대학';
+  }
+  return name;
+}
+
+export async function getCollegeRankings(limit = 3) {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('petitions')
+    .select('college');
+
+  throwIfError(error, '단과대학별 집계 조회 실패');
+
+  const counts = new Map();
+  let totalCount = 0;
+  for (const row of data || []) {
+    totalCount++;
+    const normalized = normalizeCollegeForRanking(row.college);
+    counts.set(normalized, (counts.get(normalized) || 0) + 1);
+  }
+
+  const sorted = [...counts.entries()]
+    .map(([college, count]) => ({ college, count }))
+    .sort((a, b) => b.count - a.count || a.college.localeCompare(b.college, 'ko'));
+
+  return {
+    totalCount,
+    top: sorted.slice(0, limit)
+  };
+}
+
 export async function getPetitionInternalByEmail(email) {
   const supabase = getSupabase();
   const { data, error } = await supabase

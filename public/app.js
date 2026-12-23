@@ -90,7 +90,11 @@ const els = {
   footerOrg: document.getElementById('footerOrg'),
   openGuideBtn: document.getElementById('openGuideBtn'),
   guideModal: document.getElementById('guideModal'),
-  closeGuideBtn: document.getElementById('closeGuideBtn')
+  closeGuideBtn: document.getElementById('closeGuideBtn'),
+  openRankingBtn: document.getElementById('openRankingBtn'),
+  rankingModal: document.getElementById('rankingModal'),
+  closeRankingBtn: document.getElementById('closeRankingBtn'),
+  rankingContent: document.getElementById('rankingContent')
 };
 
 function showAlert(message, type = 'error') {
@@ -432,8 +436,9 @@ async function requestVerificationCode(email) {
 els.requestCodeForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const email = els.schoolEmail.value.trim().toLowerCase();
-  if (!email.endsWith(`@${state.allowedDomain}`)) {
-    showAlert(`수원대학교 이메일(@${state.allowedDomain})만 입력할 수 있습니다.`, 'error');
+  const emailRegex = /^[a-z0-9._%+-]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/;
+  if (!emailRegex.test(email)) {
+    showAlert('올바른 이메일 주소를 입력해 주세요.', 'error');
     els.schoolEmail.focus();
     return;
   }
@@ -751,7 +756,7 @@ els.petitionForm.addEventListener('submit', async (e) => {
   hideAlert();
 
   if (!state.authenticated) {
-    showAlert('먼저 @suwon.ac.kr 학교 이메일 인증 로그인을 완료해 주세요.', 'error');
+    showAlert('먼저 이메일 인증 로그인을 완료해 주세요.', 'error');
     els.authSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }
@@ -860,9 +865,95 @@ els.closeGuideBtn?.addEventListener('click', closeGuideModal);
 els.guideModal?.addEventListener('click', (e) => {
   if (e.target === els.guideModal) closeGuideModal();
 });
+
+// 단과대학별 화력 TOP 3 모달 열기/닫기
+async function openRankingModal() {
+  els.rankingModal.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  els.rankingContent.innerHTML =
+    '<div style="text-align: center; padding: 24px; color: var(--text-light);">실시간 화력 집계 불러오는 중...</div>';
+
+  try {
+    const res = await fetch('/api/petition/rankings');
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || '집계를 불러오지 못했습니다.');
+    }
+
+    const top = data.top || [];
+    if (!top.length) {
+      els.rankingContent.innerHTML =
+        '<div style="text-align: center; padding: 24px; color: var(--text-light);">아직 참여 집계 데이터가 없습니다.</div>';
+      return;
+    }
+
+    const maxCount = Math.max(1, top[0].count);
+    const medals = ['🥇', '🥈', '🥉'];
+    els.rankingContent.innerHTML = '';
+
+    top.forEach((entry, idx) => {
+      const rank = idx + 1;
+      const itemEl = document.createElement('div');
+      itemEl.className = `ranking-item rank-${rank}`;
+
+      const row = document.createElement('div');
+      row.className = 'ranking-row';
+
+      const left = document.createElement('div');
+      left.className = 'ranking-left';
+
+      const medal = document.createElement('span');
+      medal.className = 'ranking-medal';
+      medal.textContent = medals[idx] || `${rank}위`;
+
+      const name = document.createElement('span');
+      name.className = 'ranking-college';
+      name.textContent = `${rank}위 · ${entry.college}`;
+
+      left.append(medal, name);
+
+      const cnt = document.createElement('span');
+      cnt.className = 'ranking-count';
+      cnt.textContent = `${Number(entry.count).toLocaleString('ko-KR')}명`;
+
+      row.append(left, cnt);
+
+      const track = document.createElement('div');
+      track.className = 'ranking-bar-track';
+
+      const fill = document.createElement('div');
+      fill.className = 'ranking-bar-fill';
+      fill.style.width = `${Math.max(8, Math.round((entry.count / maxCount) * 100))}%`;
+      track.appendChild(fill);
+
+      itemEl.append(row, track);
+      els.rankingContent.appendChild(itemEl);
+    });
+  } catch (err) {
+    els.rankingContent.innerHTML = '';
+    const errDiv = document.createElement('div');
+    errDiv.className = 'alert alert-error';
+    errDiv.style.marginBottom = '0';
+    errDiv.textContent = err?.message || '집계를 불러오는 중 오류가 발생했습니다.';
+    els.rankingContent.appendChild(errDiv);
+  }
+}
+
+function closeRankingModal() {
+  els.rankingModal.classList.add('hidden');
+  document.body.style.overflow = '';
+}
+
+els.openRankingBtn?.addEventListener('click', openRankingModal);
+els.closeRankingBtn?.addEventListener('click', closeRankingModal);
+els.rankingModal?.addEventListener('click', (e) => {
+  if (e.target === els.rankingModal) closeRankingModal();
+});
+
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !els.guideModal.classList.contains('hidden')) {
-    closeGuideModal();
+  if (e.key === 'Escape') {
+    if (!els.guideModal.classList.contains('hidden')) closeGuideModal();
+    if (!els.rankingModal.classList.contains('hidden')) closeRankingModal();
   }
 });
 

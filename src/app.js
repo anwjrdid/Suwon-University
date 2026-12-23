@@ -21,7 +21,9 @@ import {
   deleteAdminSessionByToken,
   getPetitionCount,
   getPetitionByEmail,
+  getPetitionByStudentId,
   getPetitionInternalByEmail,
+  getCollegeRankings,
   createPetition,
   updatePetitionByEmail,
   deletePetitionByEmail,
@@ -58,21 +60,25 @@ const ALLOWED_MIMES = new Set([
 const ALLOWED_SIG_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const ALLOWED_SIG_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
-function normalizeAndValidateSchoolEmail(rawEmail) {
+function normalizeAndValidateEmail(rawEmail) {
   const email = String(rawEmail || '').trim().toLowerCase();
   const parts = email.split('@');
   if (parts.length !== 2) {
-    return { ok: false, reason: `올바른 @${ALLOWED_DOMAIN} 학교 이메일 주소를 입력해 주세요.` };
+    return { ok: false, reason: '올바른 이메일 주소를 입력해 주세요.' };
   }
   const [localPart, domain] = parts;
   if (!localPart || !/^[a-z0-9._%+-]{1,64}$/.test(localPart)) {
     return { ok: false, reason: '이메일 형식이 올바르지 않습니다.' };
   }
-  if (domain !== ALLOWED_DOMAIN) {
-    return {
-      ok: false,
-      reason: `수원대학교 이메일(@${ALLOWED_DOMAIN})만 인증 및 접속할 수 있습니다.`
-    };
+  if (
+    !domain ||
+    domain.length > 253 ||
+    !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain) ||
+    domain.startsWith('.') ||
+    domain.endsWith('.') ||
+    domain.includes('..')
+  ) {
+    return { ok: false, reason: '올바른 이메일 도메인을 입력해 주세요.' };
   }
   return { ok: true, email };
 }
@@ -170,6 +176,7 @@ app.get('/api/petition/config', async (_req, res) => {
   try {
     const count = await getPetitionCount();
     res.json({
+      allowAnyEmail: true,
       allowedDomain: ALLOWED_DOMAIN,
       count,
       petition: PETITION_CONFIG
@@ -179,10 +186,23 @@ app.get('/api/petition/config', async (_req, res) => {
   }
 });
 
-// ==================== 1회용 학교 이메일 인증 ====================
+// ==================== 단과대학별 화력 TOP 3 랭킹 ====================
+app.get('/api/petition/rankings', async (_req, res) => {
+  try {
+    const rankings = await getCollegeRankings(3);
+    res.json({
+      ok: true,
+      ...rankings
+    });
+  } catch (err) {
+    handleServerError(res, err, '단과대학별 참여 현황을 불러오는 중 오류가 발생했습니다.');
+  }
+});
+
+// ==================== 1회용 이메일 인증 ====================
 app.post('/api/auth/request-code', async (req, res) => {
   try {
-    const check = normalizeAndValidateSchoolEmail(req.body?.email);
+    const check = normalizeAndValidateEmail(req.body?.email);
     if (!check.ok) {
       return res.status(400).json({ error: check.reason });
     }
@@ -232,7 +252,7 @@ app.post('/api/auth/request-code', async (req, res) => {
 
 app.post('/api/auth/verify-code', async (req, res) => {
   try {
-    const check = normalizeAndValidateSchoolEmail(req.body?.email);
+    const check = normalizeAndValidateEmail(req.body?.email);
     if (!check.ok) {
       return res.status(400).json({ error: check.reason });
     }
@@ -414,6 +434,14 @@ app.post('/api/petition/submit', requireUser, async (req, res) => {
     if (!studentId || !/^[0-9A-Za-z-]{4,20}$/.test(studentId)) {
       return res.status(400).json({ error: '학번을 정확히 입력해 주세요.' });
     }
+    const duplicateStudent = await getPetitionByStudentId(studentId);
+    if (duplicateStudent) {
+      await removeCertificate(certificatePath);
+      if (signaturePath) await removeCertificate(signaturePath);
+      return res.status(409).json({
+        error: '이미 연서명에 참여한 학번입니다. (1인 1회만 참여 가능)'
+      });
+    }
     if (!college || college.length > 80) {
       return res.status(400).json({ error: '소속대학을 선택하거나 입력해 주세요.' });
     }
@@ -554,6 +582,14 @@ app.put('/api/petition/me', requireUser, async (req, res) => {
       if (newCertPath) await removeCertificate(newCertPath);
       if (newSigPath) await removeCertificate(newSigPath);
       return res.status(400).json({ error: '학번을 정확히 입력해 주세요.' });
+    }
+    const duplicateStudent = await getPetitionByStudentId(studentId);
+    if (duplicateStudent && duplicateStudent.email !== req.userEmail) {
+      if (newCertPath) await removeCertificate(newCertPath);
+      if (newSigPath) await removeCertificate(newSigPath);
+      return res.status(409).json({
+        error: '이미 다른 계정으로 등록된 학번입니다. 본인의 학번을 정확히 입력해 주세요.'
+      });
     }
     if (!college || college.length > 80) {
       if (newCertPath) await removeCertificate(newCertPath);
