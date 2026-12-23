@@ -333,8 +333,23 @@ function normalizeCollegeForRanking(rawCollege) {
   if (compact.includes('융합문화예술')) {
     return '문화예술융합대학';
   }
-  if (compact.includes('라이프케어사이언스')) {
+  if (compact.includes('라이프케어사이언스') || compact.includes('건강과학')) {
     return '라이프케어사이언스대학';
+  }
+  if (compact === '경상대학') {
+    return '경영공학대학';
+  }
+  if (compact === '공과대학') {
+    return '혁신공과대학';
+  }
+  if (compact === '미술대학') {
+    return '디자인앤아트대학';
+  }
+  if (compact.includes('글로벌비즈니스')) {
+    return '글로벌인재대학';
+  }
+  if (compact === '인문사회대학') {
+    return '인문사회융합대학';
   }
   return name;
 }

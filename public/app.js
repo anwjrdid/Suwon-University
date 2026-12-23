@@ -168,16 +168,19 @@ function populateFormForEdit(submission) {
   els.nameInput.value = submission.name || '';
   els.studentIdInput.value = submission.student_id || '';
 
-  const matchedCollege = state.colleges.find(
-    (c) => !c.includes('기타') && c === submission.college
+  const normalizedColleges = state.colleges.map((c) =>
+    typeof c === 'string' ? { value: c, label: c } : c
+  );
+  const matchedCollege = normalizedColleges.find(
+    (c) => !c.value.includes('기타') && c.value === submission.college
   );
   if (matchedCollege) {
-    els.collegeSelect.value = matchedCollege;
+    els.collegeSelect.value = matchedCollege.value;
     els.collegeCustomInput.classList.add('hidden');
     els.collegeCustomInput.value = '';
   } else {
-    const otherOption = state.colleges.find((c) => c.includes('기타'));
-    els.collegeSelect.value = otherOption || '';
+    const otherOption = normalizedColleges.find((c) => c.value.includes('기타'));
+    els.collegeSelect.value = otherOption ? otherOption.value : '';
     els.collegeCustomInput.classList.remove('hidden');
     els.collegeCustomInput.value = submission.college || '';
   }
@@ -359,9 +362,10 @@ async function loadInitialData() {
 
     els.collegeSelect.innerHTML = '<option value="">소속대학을 선택해 주세요</option>';
     for (const col of state.colleges) {
+      const item = typeof col === 'string' ? { value: col, label: col } : col;
       const opt = document.createElement('option');
-      opt.value = col;
-      opt.textContent = col;
+      opt.value = item.value;
+      opt.textContent = item.label;
       els.collegeSelect.appendChild(opt);
     }
 
